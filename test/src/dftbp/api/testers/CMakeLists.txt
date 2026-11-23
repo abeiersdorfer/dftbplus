@@ -31,6 +31,10 @@ if(WITH_C_EXECUTABLES)
   target_link_libraries(test_fileinitc dftbplus)
   set_target_properties(test_fileinitc PROPERTIES LINKER_LANGUAGE C)
 
+  add_executable(test_xlbomdc test_xlbomdc.c $<TARGET_OBJECTS:test_api_utils>)
+  target_link_libraries(test_xlbomdc dftbplus)
+  set_target_properties(test_xlbomdc PROPERTIES LINKER_LANGUAGE C)
+
   if (WITH_CXX)
     add_executable(test_fileinitcpp test_fileinitcpp.cpp $<TARGET_OBJECTS:test_api_utils>)
     target_link_libraries(test_fileinitcpp dftbplus)
@@ -82,6 +86,9 @@ target_link_libraries(test_intcharges dftbplus)
 
 add_executable(test_refshellcharges test_refshellcharges.f90 $<TARGET_OBJECTS:test_api_utils>)
 target_link_libraries(test_refshellcharges dftbplus)
+
+add_executable(test_xlbomd test_xlbomd.f90 $<TARGET_OBJECTS:test_api_utils>)
+target_link_libraries(test_xlbomd dftbplus)
 
 add_executable(test_qdepextpot test_qdepextpot.f90 $<TARGET_OBJECTS:test_api_utils>)
 target_link_libraries(test_qdepextpot dftbplus)

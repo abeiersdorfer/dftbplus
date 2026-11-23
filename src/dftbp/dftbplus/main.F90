@@ -81,8 +81,8 @@ module dftbp_dftbplus_main
       & writeMdOut1, writeMdOut2, writeProjectedEigenvectors, writeRealEigvecs,&
       & writeReksDetailedOut1, writeResultsTag, writeExcitedStateForces
   use dftbp_dftbplus_outputfiles, only : autotestTag, bandOut, bornChargesOut, bornDerivativesOut,&
-      & derivEBandOut, fCharges, fShifts, fStopDriver, fStopScc, hessianOut, mdOut, resultsTag,&
-      & userOut, excFrcOut
+      & derivEBandOut, fCharges, fShifts, fStopDriver, fStopScc, fXlbomdHistory, hessianOut, mdOut,&
+      & resultsTag, userOut, excFrcOut
   use dftbp_dftbplus_qdepextpotproxy, only : TQDepExtPotProxy
   use dftbp_dftbplus_transportio, only : readShifts, writeContactShifts, writeShifts
   use dftbp_elecsolvers_elecsolvers, only : TElectronicSolver
@@ -102,7 +102,7 @@ module dftbp_dftbplus_main
   use dftbp_md_mdcommon, only : evalKE, evalKT, TMdCommon
   use dftbp_md_mdintegrator, only : next, rescale, TMdIntegrator
   use dftbp_md_tempprofile, only : TTempProfile
-  use dftbp_md_xlbomd, only : TXLBOMD
+  use dftbp_md_xlbomd, only : getChargesChecksum, TXLBOMD
   use dftbp_mixer_mixer, only : TMixerCmplx, TMixerReal
   use dftbp_reks_reks, only : activeorbswap, calcsareksenergy, calcweights, checkgammapoint,&
       & constructmicrostates, getfilling, getfockanddiag, getreksenproperties, getreksgradients,&
@@ -914,7 +914,7 @@ contains
 
   !> Output charges SCC handling
   subroutine processScc(env, this, iGeoStep, iSccIter, sccErrorQ, tConverged, eOld, diffElec,&
-      & tStopScc, errStatus)
+      & tStopScc, isChargesWritten, errStatus)
 
     !> Environment settings
     type(TEnvironment), intent(inout) :: env
@@ -943,12 +943,16 @@ contains
     !> If scc driver should be stopped
     logical, intent(out) :: tStopScc
 
+    !> Whether the SCC charges were written to file (charges.bin) in this iteration
+    logical, intent(out) :: isChargesWritten
+
     !> Error status
     type(TStatus), intent(inout) :: errStatus
 
     logical :: tWriteSccRestart
 
     tStopScc = .false.
+    isChargesWritten = .false.
 
     if (this%tSccCalc) then
 
@@ -1005,7 +1009,8 @@ contains
           & iGeoStep, iSccIter, this%minSccIter, this%maxSccIter, this%geometryChanges%tMd,&
           & this%geometryChanges%isgeoopt .or. allocated(this%geoOpt),&
           & this%geometryChanges%tDerivs, tConverged, this%tReadChrg, tStopScc,&
-          & this%isSccIterSetByApi) .and. this%tWriteCharges
+          & this%isSccIterSetByApi .or. allocated(this%xlbomdIntegrator))&
+          & .and. this%tWriteCharges
     #:if WITH_SCALAPACK
       if (this%isHybridXc) then
         if (this%tRealHS .and. this%hybridXc%hybridXcAlg == hybridXcAlgo%matrixBased) then
@@ -1018,6 +1023,7 @@ contains
             & this%qBlockIn, this%qiBlockIn, this%densityMatrix, this%tRealHS,&
             & size(this%iAtInCentralRegion), this%hybridXcAlg,&
             & coeffsAndShifts=this%supercellFoldingMatrix, multipoles=this%multipoleInp)
+        isChargesWritten = .true.
       end if
 
     end if
@@ -1130,6 +1136,9 @@ contains
 
     !! Whether scc converged
     logical :: tConverged
+
+    !! Whether the SCC charges were written to file (charges.bin) in the last SCC iteration
+    logical :: isChargesWritten
 
     !! Charge difference
     real(dp), allocatable :: dQ(:,:,:)
@@ -1299,6 +1308,13 @@ contains
     end if
 
     if (.not.this%tRestartNoSC) then
+      if (allocated(this%xlbomdIntegrator)) then
+        if (this%xlbomdIntegrator%isDrivenExternally()) then
+          call startExternalXlbomdStep(this%xlbomdIntegrator, this%orb, this%nIneqOrb,&
+              & this%iEqOrbitals, this%coord0, this%tPeriodic, this%latVec, this%qInput,&
+              & this%qInpRed, this%isXlbomd)
+        end if
+      end if
       call initSccLoop(env, this%tSccCalc, this%xlbomdIntegrator, this%minSccIter, this%maxSccIter,&
           & this%sccTol, tConverged, this%tNegf, this%reks)
     else
@@ -1309,6 +1325,7 @@ contains
 
     call env%globalTimer%startTimer(globalTimers%scc)
 
+    isChargesWritten = .false.
     REKS_SCC: if (allocated(this%reks)) then
 
       lpSCC_REKS: do iSccIter = 1, this%maxSccIter
@@ -1551,7 +1568,7 @@ contains
         end do lpConstrInner
 
         call processScc(env, this, iGeoStep, iSccIter, sccErrorQ, tConverged, eOld, diffElec,&
-            & tStopScc, errStatus)
+            & tStopScc, isChargesWritten, errStatus)
         if (errStatus%hasError()) call error(errStatus%message)
 
         if (.not. this%electronicSolver%partialDiag%isSufficient) then
@@ -1732,12 +1749,23 @@ contains
 
     ! The extended Lagrangian energy and force expressions can be switched on from outside (API,
     ! setShadowForces) by a driver that propagates the charges itself; then there is no integrator
-    ! here.
-    if (this%isXlbomd .and. allocated(this%xlbomdIntegrator)) then
-      call getXlbomdCharges(this%xlbomdIntegrator, this%qOutRed, this%chrgMixerReal, this%orb,&
-          & this%nIneqOrb, this%iEqOrbitals, this%qInput, this%qInpRed, this%dftbU,&
-          & this%iEqBlockDftbU, this%qBlockIn, this%species0, this%iEqBlockDftbuLs, this%qiBlockIn,&
-          & this%iEqBlockOnSite, this%iEqBlockOnSiteLS)
+    ! here. With an externally driven MD (step numbers through the API), the integrator here
+    ! propagates the charges at the start of the next step, once its step number is known.
+    if (allocated(this%xlbomdIntegrator)) then
+      if (this%xlbomdIntegrator%isDrivenExternally()) then
+        call this%xlbomdIntegrator%finishMdStep(this%qOutRed(1:this%nIneqOrb))
+        ! The history of the propagation goes with the charges: written by the process and after the
+        ! SCC cycle that wrote charges.bin in its last iteration
+        if (isChargesWritten) then
+          call this%xlbomdIntegrator%writeHistory(fXlbomdHistory,&
+              & getChargesChecksum(this%qInput, this%orb%nOrbAtom))
+        end if
+      else if (this%isXlbomd) then
+        call getXlbomdCharges(this%xlbomdIntegrator, this%qOutRed, this%chrgMixerReal, this%orb,&
+            & this%nIneqOrb, this%iEqOrbitals, this%qInput, this%qInpRed, this%dftbU,&
+            & this%iEqBlockDftbU, this%qBlockIn, this%species0, this%iEqBlockDftbuLs,&
+            & this%qiBlockIn, this%iEqBlockOnSite, this%iEqBlockOnSiteLS)
+      end if
     end if
 
     if (this%tDipole .and. .not. allocated(this%reks) .and. .not. this%tRestartNoSC) then
@@ -6035,6 +6063,60 @@ contains
     dftbEnergy%EGibbs = dftbEnergy%EGibbs + dftbEnergy%Eexcited
 
   end subroutine calculateLinRespExcitations
+
+
+  !> Starts a step of an MD driven from outside (API) with the extended Lagrangian integrator.
+  !!
+  !! Sets the input charges of the SCC cycle and whether the shadow potential expressions are used.
+  !! Only for models with one charge per orbital equivalence (no spin, DFTB+U or onsite blocks),
+  !! as checked at initialisation.
+  subroutine startExternalXlbomdStep(xlbomdIntegrator, orb, nIneqOrb, iEqOrbitals, coord0,&
+      & tPeriodic, latVec, qInput, qInpRed, isXlbomd)
+
+    !> Integrator for the extended Lagrangian
+    type(TXLBOMD), intent(inout) :: xlbomdIntegrator
+
+    !> Atomic orbital information
+    type(TOrbitals), intent(in) :: orb
+
+    !> Number of inequivalent orbitals
+    integer, intent(in) :: nIneqOrb
+
+    !> Equivalence map
+    integer, intent(in) :: iEqOrbitals(:,:,:)
+
+    !> Central cell coordinates of the geometry
+    real(dp), intent(in) :: coord0(:,:)
+
+    !> Is the geometry periodic?
+    logical, intent(in) :: tPeriodic
+
+    !> Lattice vectors (periodic geometries)
+    real(dp), intent(in) :: latVec(:,:)
+
+    !> Input charges
+    real(dp), intent(inout) :: qInput(:,:,:)
+
+    !> Input charges reduced by equivalences
+    real(dp), intent(inout) :: qInpRed(:)
+
+    !> Are the shadow potential (XLBOMD) energy and force expressions used for this step?
+    logical, intent(out) :: isXlbomd
+
+    logical :: isTracked
+
+    call OrbitalEquiv_reduce(qInput, iEqOrbitals, orb, qInpRed(1:nIneqOrb))
+    if (tPeriodic) then
+      call xlbomdIntegrator%startMdStep(qInpRed(1:nIneqOrb), isTracked, coord0, latVec)
+    else
+      call xlbomdIntegrator%startMdStep(qInpRed(1:nIneqOrb), isTracked, coord0)
+    end if
+    if (isTracked) then
+      call OrbitalEquiv_expand(qInpRed(1:nIneqOrb), iEqOrbitals, orb, qInput)
+    end if
+    isXlbomd = xlbomdIntegrator%isShadowStep()
+
+  end subroutine startExternalXlbomdStep
 
 
   !> Get the XLBOMD charges for the current geometry.

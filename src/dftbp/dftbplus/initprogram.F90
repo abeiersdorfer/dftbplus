@@ -73,7 +73,7 @@ module dftbp_dftbplus_initprogram
   use dftbp_dftbplus_inputdata, only : TBlacsOpts, TControl, THybridXcInp, TInputData,&
       & TParallelOpts
   use dftbp_dftbplus_outputfiles, only : autotestTag, bandOut, derivEBandOut, fCharges,&
-      & fStopDriver, fStopSCC, hessianOut, mdOut, resultsTag, userOut
+      & fStopDriver, fStopSCC, fXlbomdHistory, hessianOut, mdOut, resultsTag, userOut
   use dftbp_dftbplus_qdepextpotproxy, only : TQDepExtPotProxy
   use dftbp_dftbplus_transportio, only : readContactShifts
   use dftbp_elecsolvers_dmsolvertypes, only : densityMatrixTypes
@@ -112,7 +112,7 @@ module dftbp_dftbplus_initprogram
   use dftbp_md_mdintegrator, only : init, TMDIntegrator
   use dftbp_md_tempprofile, only : TempProfile_init, TTempProfile
   use dftbp_md_velocityverlet, only : init, TVelocityVerlet
-  use dftbp_md_xlbomd, only : TXLBOMD, Xlbomd_init
+  use dftbp_md_xlbomd, only : getChargesChecksum, TXLBOMD, Xlbomd_init
   use dftbp_mixer_factory, only : TMixerFactoryCmplx, TMixerFactoryReal
   use dftbp_mixer_mixer, only : TMixerCmplx, TMixerReal
   use dftbp_reks_reks, only : REKS_init, reksTypes, TReksCalc, TReksInp
@@ -2077,7 +2077,13 @@ contains
     this%tPrintEigVecsTxt = input%ctrl%tPrintEigVecsTxt
 
     this%tPrintForces = input%ctrl%tPrintForces
-    this%tForces = input%ctrl%tForces .or. this%tPrintForces 
+    this%tForces = input%ctrl%tForces .or. this%tPrintForces
+    ! MD driven through the API with the charges propagated by DFTB+ (Xlbomd in the Hamiltonian):
+    ! the forces belong to the evaluation that propagates, getting them afterwards would evaluate
+    ! the geometry a second time (converged, without the propagation)
+    if (allocated(input%ctrl%xlbomd)) then
+      this%tForces = this%tForces .or. input%ctrl%xlbomd%isDriverExternal
+    end if
     if (this%isLinResp) then
       this%tForces = this%tForces .or. input%ctrl%lrespini%tNaCoupling
       allocate(this%linearResponse)
@@ -2878,15 +2884,25 @@ contains
 
     ! Check for extended Born-Oppenheimer MD
     if (this%isXlbomd) then
-      if (input%ctrl%thermostatInp%thermostatType /= thermostatTypes%none) then
+      if (input%ctrl%xlbomd%isDriverExternal) then
+        ! MD driven through the API: thermostats and barostats belong to the external driver.
+        ! ForceEvaluation is not restricted to the dynamic types here: with one SCC iteration per
+        ! step the Hamiltonian that is diagonalised is H[n] of the propagated input charges n, so
+        ! the energy-weighted density matrix from its eigenpairs (Traditional) is the one of the
+        ! shadow functional.
+        if (.not. env%tAPICalculation) then
+          call error("Xlbomd/XlbomdFast in the Hamiltonian needs an MD driven through the API")
+        end if
+      elseif (input%ctrl%thermostatInp%thermostatType /= thermostatTypes%none) then
         call error("XLBOMD does not work with thermostats yet")
       elseif (this%geometryChanges%tBarostat) then
         call error("XLBOMD does not work with barostats yet")
-      elseif (this%nSpin /= 1 .or. allocated(this%dftbU) .or. allocated(this%onSiteElements)) then
-        call error("XLBOMD does not work for spin, DFTB+U or onsites yet")
       elseif (this%forceType /= forceTypes%dynamicT0 .and. this%forceType /=&
           & forceTypes%dynamicTFinite) then
         call error("Force evaluation method incompatible with XLBOMD")
+      end if
+      if (this%nSpin /= 1 .or. allocated(this%dftbU) .or. allocated(this%onSiteElements)) then
+        call error("XLBOMD does not work for spin, DFTB+U or onsites yet")
       elseif (this%iDistribFn /= fillingTypes%Fermi) then
         call error("Choice of filling function incompatible with XLBOMD")
       end if
@@ -2898,6 +2914,14 @@ contains
       end if
       if (allocated(this%solvation)) then
         call error("XLBOMD does not work with solvation models yet!")
+      end if
+      if (allocated(this%reks) .or. this%tNegf .or. allocated(this%mdftb) .or. this%tPoisson&
+          & .or. this%deltaDftb%isNonAufbau) then
+        call error("XLBOMD does not work with REKS, transport, multipole expansions, the Poisson&
+            & solver or non-Aufbau fillings")
+      end if
+      if (allocated(input%ctrl%h5Input)) then
+        call error("XLBOMD does not work with the H5 correction yet")
       end if
       allocate(this%xlbomdIntegrator)
       call Xlbomd_init(this%xlbomdIntegrator, env, input%ctrl%xlbomd, this%nIneqOrb)
@@ -3002,6 +3026,19 @@ contains
     call this%initializeCharges(env, errStatus, initialSpins=input%ctrl%initialSpins,&
         & initialCharges=input%ctrl%initialCharges, hybridXcAlg=this%hybridXcAlg)
     if (errStatus%hasError()) call error(errStatus%message)
+
+    ! An MD driven through the API continues its propagation from the history file written with
+    ! the charges
+    if (allocated(this%xlbomdIntegrator)) then
+      if (this%xlbomdIntegrator%isDrivenExternally()) then
+        call this%xlbomdIntegrator%setHistoryLayout(this%species0, this%iEqOrbitals(:,:,1),&
+            & this%orb%nOrbAtom)
+        if (this%tReadChrg) then
+          call this%xlbomdIntegrator%readHistory(fXlbomdHistory,&
+              & getChargesChecksum(this%qInput, this%orb%nOrbAtom))
+        end if
+      end if
+    end if
 
   #:if WITH_MPI
     if (this%isHybridXc) then

@@ -45,6 +45,9 @@ module dftbp_dftbplus_outputfiles
   !> file name prefix for charge data
   character(*), parameter :: fCharges = "charges"
 
+  !> file of the extended Lagrangian (XLBOMD) history of an MD driven through the API
+  character(*), parameter :: fXlbomdHistory = "xlbomd_history.bin"
+
   !> file to stop code during geometry driver
   character(*), parameter :: fStopDriver = "stop_driver"
 

@@ -478,6 +478,12 @@ contains
 
     call localiseName(parent, "GeometryOptimization", "GeometryOptimisation")
     call getNodeName2(node, buffer)
+
+    ! An Xlbomd/XlbomdFast block in the Hamiltonian is for MD steps driven from outside (API)
+    if (allocated(ctrl%xlbomd) .and. .not. any(char(buffer) == ["    ", "none"])) then
+      call detailedError(node, "Xlbomd/XlbomdFast in the Hamiltonian is for MD driven through the&
+          & API and needs no Driver; for DFTB+'s own MD put it into the VelocityVerlet driver")
+    end if
     driver: select case (char(buffer))
     case ("")
       modeName = ""
@@ -1460,6 +1466,12 @@ contains
 
       ! get charge mixing options
       call readSccOptions(env, node, ctrl, geom)
+
+      ! Extended Lagrangian propagation of the SCC charges for an MD driven through the API
+      call readXlbomdOptions(node, ctrl%xlbomd)
+      if (allocated(ctrl%xlbomd)) then
+        ctrl%xlbomd%isDriverExternal = .true.
+      end if
 
       ! DFTB hydrogen bond corrections
       call readHCorrection(node, geom, ctrl)

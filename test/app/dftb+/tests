@@ -590,6 +590,7 @@ non-scc/Si_384                         #? MPI_PROCS <= 4
 md/DNA                                 #? MPI_PROCS <= 4
 md/DNA_Berendsen2                      #? MPI_PROCS <= 4
 md/ptcda-xlbomd                        #? MPI_PROCS <= 4
+md/H2O-xlbomd-hamiltonian              #? MPI_PROCS <= 1
 md/SiC64-xlbomdfast-T0                 #? MPI_PROCS <= 4 and LONG_TEST
 md/SiC64-xlbomdfast                    #? MPI_PROCS <= 4 and LONG_TEST
 md/SiC64-xlbomdfast-T0_kpts            #? MPI_PROCS <= 4 and LONG_TEST

@@ -794,6 +794,47 @@ void dftbp_set_stress_evaluation(DftbPlus *instance, int evaluate);
 
 
 /**
+ * Sets the number of the MD step that the next evaluation of a geometry belongs to. Used by the
+ * extended Lagrangian propagation of the SCC charges for an MD driven through the API
+ * (Xlbomd/XlbomdFast block in the Hamiltonian of the input), without effect otherwise. Relative to
+ * the last evaluated step, the same number evaluates that step again as before (e.g. the set-up of
+ * a continued run), unless the geometry has changed since (then it starts the propagation over),
+ * the next number advances the propagation, any other number starts it over with converged SCC
+ * cycles. An evaluation without a step number set before it is a converged SCC cycle that leaves
+ * the propagation untouched. A driver passes the number before every evaluation.
+ *
+ * \param[inout] instance Handler of the DFTB+ instance.
+ *
+ * \param[in] step Number of the MD step.
+ */
+void dftbp_set_md_step(DftbPlus *instance, long long step);
+
+
+/**
+ * Forgets the MD steps evaluated so far: the next evaluation with a step number starts the extended
+ * Lagrangian propagation of the SCC charges (Xlbomd/XlbomdFast block in the Hamiltonian of the
+ * input) over with converged SCC cycles, also if its number is the same as or the next after the
+ * last one. Without effect otherwise. For a driver whose geometry changed outside its MD since the
+ * last step, e.g. by a minimisation between two MD runs.
+ *
+ * \param[inout] instance Handler of the DFTB+ instance.
+ */
+void dftbp_clear_md_step(DftbPlus *instance);
+
+
+/**
+ * Whether DFTB+ propagates the SCC input charges of the MD itself (extended Lagrangian,
+ * Xlbomd/XlbomdFast block in the Hamiltonian of the input). A driver must then not set input
+ * charges or SCC iterations itself.
+ *
+ * \param[inout] instance Handler of the DFTB+ instance.
+ *
+ * \return 1 if the input charges are propagated, 0 otherwise.
+ */
+int dftbp_is_xlbomd_propagated(DftbPlus *instance);
+
+
+/**
  * Sets external charges.
  *
  * \param[inout] instance Handler of the DFTB+ instance.

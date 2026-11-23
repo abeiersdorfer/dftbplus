@@ -9,6 +9,7 @@
 
 !> Main module for the DFTB+ API
 module dftbp_dftbplus_mainapi
+  use, intrinsic :: iso_fortran_env, only : int64
   use dftbp_common_accuracy, only : dp, mc
   use dftbp_common_coherence, only : checkExactCoherence, checkToleranceCoherence
   use dftbp_common_environment, only : TEnvironment
@@ -42,7 +43,7 @@ module dftbp_dftbplus_mainapi
   public :: initializeTimeProp, nrOfAtoms, nrOfKPoints, nrOfLocalKS, nrOfSpin, setElectronNumber
   public :: setExternalCharges, setExternalEfield, setExternalPotential, setGeometry
   public :: setInputCharges, setNeighbourList, setQDepExtPotProxy, setRefCharges, setSccIterations
-  public :: setShadowForces, setStressEvaluation
+  public :: setShadowForces, setStressEvaluation, setMdStep, clearMdStep, isXlbomdPropagated
   public :: setTdCoordsAndVelos
   public :: setTdElectricField, updateDataDependentOnSpeciesOrdering, getChargeDerivatives
 
@@ -409,6 +410,14 @@ contains
   !! instance is initialised with those of the neutral atoms. The first call after reading hands
   !! over the reference charges of the restart and leaves the populations as read; shifting them
   !! would start the SCC with the change of the reference charges missing from every net charge.
+  !!
+  !! The populations stored by the extended Lagrangian integrator (Xlbomd block in the Hamiltonian,
+  !! MD driven through the API) are deliberately not shifted: the input it propagates for the next
+  !! step keeps its populations, so the change of the reference charges enters the net charges of
+  !! that input. This equals an integrator of populations outside DFTB+ that sets the input before
+  !! the reference charges. Shifting the history to keep its net charges instead moves the
+  !! propagated charges away from that by up to 1e-3 e per step when a potentiostat changes the
+  !! reference charges of electrode atoms every step.
   subroutine setRefCharges(env, main, q0)
 
     !> Computational enviroment instance
@@ -597,7 +606,8 @@ contains
   !! The change of each atom's population is distributed over its orbitals in proportion to the
   !! reference occupation q0, so this is exact for models where only the atomic charge enters the
   !! SCC (no shell resolved SCC). Does not trigger a calculation; the reference charges q0 are
-  !! unchanged.
+  !! unchanged. Refused while DFTB+ propagates the input charges itself (Xlbomd/XlbomdFast in the
+  !! Hamiltonian), as setSccIterations is.
   subroutine setInputCharges(env, main, atomCharges)
 
     !> Computational enviroment instance
@@ -629,6 +639,10 @@ contains
     end if
     if (main%isShellResolvedScc) then
       call error("setInputCharges: unsupported for shell resolved models")
+    end if
+    if (isXlbomdPropagated(main)) then
+      call error("setInputCharges: the SCC input charges are set by the extended Lagrangian&
+          & propagation (Xlbomd/XlbomdFast in the Hamiltonian)")
     end if
 
     do iAt = 1, size(atomCharges)
@@ -691,6 +705,10 @@ contains
     end if
     if (maxSccIter < 1) then
       call error("setSccIterations: at least one SCC iteration is needed")
+    end if
+    if (isXlbomdPropagated(main)) then
+      call error("setSccIterations: the SCC iterations are set by the extended Lagrangian&
+          & propagation of the input (Xlbomd/XlbomdFast in the Hamiltonian)")
     end if
     main%maxSccIter = maxSccIter
     main%minSccIter = min(main%minSccIter, maxSccIter)
@@ -762,6 +780,65 @@ contains
     main%tStress = isEvaluated .and. main%isStressAvailable
 
   end subroutine setStressEvaluation
+
+
+  !> Sets the number of the MD step that the next evaluation of a geometry belongs to.
+  !!
+  !! Used by the extended Lagrangian propagation of the SCC charges for an MD driven through the API
+  !! (Xlbomd/XlbomdFast in the Hamiltonian), without effect otherwise. Relative to the last
+  !! evaluated step, the same number evaluates that step again as before (e.g. the set-up of a
+  !! continued run), unless the geometry has changed since (then it starts the propagation over),
+  !! the next number advances the propagation, any other number starts it over with converged SCC
+  !! cycles. An evaluation without a step number set before it is a converged SCC cycle that leaves
+  !! the propagation untouched. A driver passes the number before every evaluation.
+  subroutine setMdStep(main, iMdStep)
+
+    !> Instance of DFTB+ calculator
+    type(TDftbPlusMain), intent(inout) :: main
+
+    !> Number of the MD step
+    integer(int64), intent(in) :: iMdStep
+
+    if (isXlbomdPropagated(main)) then
+      call main%xlbomdIntegrator%setMdStep(iMdStep)
+    end if
+
+  end subroutine setMdStep
+
+
+  !> Forgets the MD steps evaluated so far: the next evaluation with a step number starts the
+  !! extended Lagrangian propagation of the SCC charges (Xlbomd/XlbomdFast in the Hamiltonian) over
+  !! with converged SCC cycles, also if its number is the same as or the next after the last one.
+  !! Without effect otherwise. For a driver whose geometry changed outside its MD since the last
+  !! step, e.g. by a minimisation between two MD runs.
+  subroutine clearMdStep(main)
+
+    !> Instance of DFTB+ calculator
+    type(TDftbPlusMain), intent(inout) :: main
+
+    if (isXlbomdPropagated(main)) then
+      call main%xlbomdIntegrator%clearMdStep()
+    end if
+
+  end subroutine clearMdStep
+
+
+  !> Whether DFTB+ propagates the SCC input charges of an MD driven through the API itself
+  !! (extended Lagrangian, Xlbomd/XlbomdFast in the Hamiltonian).
+  function isXlbomdPropagated(main) result(isPropagated)
+
+    !> Instance of DFTB+ calculator
+    type(TDftbPlusMain), intent(in) :: main
+
+    !> True if the input charges are propagated
+    logical :: isPropagated
+
+    isPropagated = .false.
+    if (allocated(main%xlbomdIntegrator)) then
+      isPropagated = main%xlbomdIntegrator%isDrivenExternally()
+    end if
+
+  end function isXlbomdPropagated
 
 
   !> Updates the number of electrons to set a net charge

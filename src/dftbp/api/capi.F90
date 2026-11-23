@@ -8,8 +8,8 @@
 !> Contains the C-API of DFTB+.
 module dftbp_capi
   use, intrinsic :: iso_c_binding, only : c_associated, c_bool, c_char, c_double, c_f_pointer,&
-      & c_f_procpointer, c_funptr, c_int, c_loc, c_null_char, c_null_ptr, c_ptr
-  use, intrinsic :: iso_fortran_env, only : output_unit
+      & c_f_procpointer, c_funptr, c_int, c_loc, c_long_long, c_null_char, c_null_ptr, c_ptr
+  use, intrinsic :: iso_fortran_env, only : int64, output_unit
   use dftbp_capicallback, only: dmhs_callback_c_wrapper, set_dmhs_callback_c_wrapper, TCAuxWrapper
   use dftbp_common_accuracy, only : dp
   use dftbp_common_file, only : openFile, TFileDescr
@@ -1253,6 +1253,57 @@ contains
     call instance%setStressEvaluation(evaluate /= 0_c_int)
 
   end subroutine c_DftbPlus_setStressEvaluation
+
+
+  !> Set the number of the MD step that the next evaluation of a geometry belongs to
+  subroutine c_DftbPlus_setMdStep(handler, step)&
+      & bind(C, name='dftbp_set_md_step')
+
+    !> Handler for the calculation
+    type(c_DftbPlus), intent(inout) :: handler
+
+    !> Number of the MD step
+    integer(c_long_long), value, intent(in) :: step
+
+    type(TDftbPlusC), pointer :: instance
+
+    call c_f_pointer(handler%instance, instance)
+    call instance%setMdStep(int(step, int64))
+
+  end subroutine c_DftbPlus_setMdStep
+
+
+  !> Forget the MD steps evaluated so far: the next evaluation with a step number starts the
+  !! propagation over
+  subroutine c_DftbPlus_clearMdStep(handler) bind(C, name='dftbp_clear_md_step')
+
+    !> Handler for the calculation
+    type(c_DftbPlus), intent(inout) :: handler
+
+    type(TDftbPlusC), pointer :: instance
+
+    call c_f_pointer(handler%instance, instance)
+    call instance%clearMdStep()
+
+  end subroutine c_DftbPlus_clearMdStep
+
+
+  !> Whether DFTB+ propagates the SCC input charges of the MD itself (1) or not (0)
+  function c_DftbPlus_isXlbomdPropagated(handler) result(isPropagated)&
+      & bind(C, name='dftbp_is_xlbomd_propagated')
+
+    !> Handler for the calculation
+    type(c_DftbPlus), intent(inout) :: handler
+
+    !> 1 if the input charges are propagated, 0 otherwise
+    integer(c_int) :: isPropagated
+
+    type(TDftbPlusC), pointer :: instance
+
+    call c_f_pointer(handler%instance, instance)
+    isPropagated = merge(1_c_int, 0_c_int, instance%isXlbomdPropagated())
+
+  end function c_DftbPlus_isXlbomdPropagated
 
 
   !> Set external charges

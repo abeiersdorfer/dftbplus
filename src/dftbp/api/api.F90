@@ -9,6 +9,7 @@
 
 !> Provides DFTB+ API
 module dftbp_api
+  use, intrinsic :: iso_fortran_env, only : int64
   use dftbp_common_accuracy, only : dp
   use dftbp_common_environment, only : TEnvironment, TEnvironment_init
   use dftbp_common_file, only : closeFile, openFile, TFileDescr
@@ -21,7 +22,7 @@ module dftbp_api
       & getExtChargeGradients, getGradients, getGrossCharges, getInputCharges, getLocalKS,&
       & getRefCharges, getRefChargesFromAtoms, getRefChargesFromShells, getRefShellCharges,&
       & getSccIterations, setInputCharges, setSccIterations, setShadowForces,&
-      & setStressEvaluation,&
+      & setStressEvaluation, setMdStep, clearMdStep, isXlbomdPropagated,&
       & getStressTensor, getTdForces, initializeTimeProp, nrOfAtoms, nrOfKPoints, nrOfLocalKS,&
       & nrOfSpin, setExternalCharges, setExternalEfield, setExternalPotential, setGeometry,&
       & setNeighbourList, setQDepExtPotProxy, setRefCharges, setTdCoordsAndVelos,&
@@ -139,6 +140,12 @@ module dftbp_api
     procedure :: setShadowForces => TDftbPlus_setShadowForces
     !> Switch the evaluation of the stress tensor with every geometry off or back on
     procedure :: setStressEvaluation => TDftbPlus_setStressEvaluation
+    !> Set the number of the MD step that the next evaluation belongs to
+    procedure :: setMdStep => TDftbPlus_setMdStep
+    !> Forget the MD steps evaluated so far (the next one starts the propagation over)
+    procedure :: clearMdStep => TDftbPlus_clearMdStep
+    !> Whether DFTB+ propagates the SCC input charges of the MD itself (extended Lagrangian)
+    procedure :: isXlbomdPropagated => TDftbPlus_isXlbomdPropagated
     !> Get electrostatic potential at specified points
     procedure :: getElStatPotential => TDftbPlus_getElStatPotential
     !> Return the number of DFTB+ atoms in the system
@@ -987,6 +994,54 @@ contains
     call setStressEvaluation(this%main, isEvaluated)
 
   end subroutine TDftbPlus_setStressEvaluation
+
+
+  !> Set the number of the MD step that the next evaluation of a geometry belongs to (used by the
+  !! extended Lagrangian propagation of the SCC charges, Xlbomd/XlbomdFast in the Hamiltonian)
+  subroutine TDftbPlus_setMdStep(this, iMdStep)
+
+    !> Instance
+    class(TDftbPlus), intent(inout) :: this
+
+    !> Number of the MD step
+    integer(int64), intent(in) :: iMdStep
+
+    call this%checkInit()
+
+    call setMdStep(this%main, iMdStep)
+
+  end subroutine TDftbPlus_setMdStep
+
+
+  !> Forget the MD steps evaluated so far: the next evaluation with a step number starts the
+  !! extended Lagrangian propagation of the SCC charges over (Xlbomd/XlbomdFast in the Hamiltonian)
+  subroutine TDftbPlus_clearMdStep(this)
+
+    !> Instance
+    class(TDftbPlus), intent(inout) :: this
+
+    call this%checkInit()
+
+    call clearMdStep(this%main)
+
+  end subroutine TDftbPlus_clearMdStep
+
+
+  !> Whether DFTB+ propagates the SCC input charges of the MD itself (extended Lagrangian,
+  !! Xlbomd/XlbomdFast in the Hamiltonian)
+  function TDftbPlus_isXlbomdPropagated(this) result(isPropagated)
+
+    !> Instance
+    class(TDftbPlus), intent(in) :: this
+
+    !> True if the input charges are propagated
+    logical :: isPropagated
+
+    call this%checkInit()
+
+    isPropagated = isXlbomdPropagated(this%main)
+
+  end function TDftbPlus_isXlbomdPropagated
 
 
   !> Returns electrostatic potential, and optionally the gradient, at specified points

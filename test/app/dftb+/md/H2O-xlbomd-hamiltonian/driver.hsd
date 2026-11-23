@@ -1,0 +1,54 @@
+# The block of hamiltonian.hsd with DFTB+'s own MD driver: refused by the parser (DFTB+'s MD takes
+# the block in the driver)
+Geometry = GenFormat {
+  3  C
+  O H
+  1 1  0.00000000  -0.70000000   0.00000000
+  2 2  0.00000000   0.00000000   0.76000000
+  3 2  0.00000000   0.00000000  -0.79000000
+}
+
+Driver = VelocityVerlet {
+  TimeStep [fs] = 0.5
+  Steps = 4
+  Thermostat = None {
+    InitialTemperature [Kelvin] = 0.0
+  }
+}
+
+Hamiltonian = DFTB {
+  SCC = Yes
+  SCCTolerance = 1.0e-10
+  MaxSCCIterations = 1000
+  MaxAngularMomentum = {
+    O = "p"
+    H = "s"
+  }
+  Filling = Fermi {
+    Temperature [Kelvin] = 0.0
+  }
+  XlbomdFast {
+    IntegrationSteps = 5
+    Scale = 1.0
+    TransientSteps = 0
+  }
+  SlaterKosterFiles = Type2FileNames {
+    Prefix = "slakos/origin/mio-1-1/"
+    Separator = "-"
+    Suffix  = ".skf"
+  }
+}
+
+Options = {
+  WriteAutotestTag = Yes
+}
+
+ParserOptions = {
+  ParserVersion = 15
+}
+
+Parallel {
+  # Allow OMP threads explicitely to test for hybrid parallelisation with
+  # MPI-binary. (Check the manual before using this in production runs!)
+  UseOmpThreads = Yes
+}
