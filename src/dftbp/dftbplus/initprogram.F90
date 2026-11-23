@@ -759,6 +759,10 @@ module dftbp_dftbplus_initprogram
     !> Unique Hubbard U (needed for being able to calculate equivalency relations)
     type(TUniqueHubbard), allocatable :: uniqHubbU
 
+    !> Shell resolved SCC (ShellResolvedSCC): the shells of an atom enter the SCC separately, also
+    !! where they share one Hubbard U (e.g. through a shell resolved third order)
+    logical :: isShellResolvedScc = .false.
+
     ! External charges
 
     !> If external charges must be considered
@@ -1766,6 +1770,7 @@ contains
     if (this%tSccCalc) then
       allocate(this%uniqHubbU)
       call TUniqueHubbard_init(this%uniqHubbU, hubbU, this%orb)
+      this%isShellResolvedScc = input%ctrl%tShellResolved
     end if
 
     call initReferencePopulation_(input, this%orb, this%hamiltonianType, this%referenceN0)

@@ -36,7 +36,8 @@ module dftbp_dftbplus_mainapi
   private
   public :: checkSpeciesNames, doOneTdStep, finalizeTimeProp, getAtomicMasses, getCM5Charges
   public :: getCutOff, getElStatPotential, getEnergy, getExtChargeGradients, getGradients
-  public :: getGrossCharges, getInputCharges, getLocalKS, getRefCharges, getSccIterations
+  public :: getGrossCharges, getInputCharges, getLocalKS, getRefCharges, getRefChargesFromAtoms
+  public :: getRefChargesFromShells, getRefShellCharges, getSccIterations
   public :: getStressTensor, getTdForces
   public :: initializeTimeProp, nrOfAtoms, nrOfKPoints, nrOfLocalKS, nrOfSpin, setElectronNumber
   public :: setExternalCharges, setExternalEfield, setExternalPotential, setGeometry
@@ -458,6 +459,118 @@ contains
   end subroutine setRefCharges
 
 
+  !> Orbital resolved reference charges from one reference charge (effective Z) per atom
+  !!
+  !! In shell resolved SCC the shells of an atom enter separately, so the change of each atom's
+  !! reference charge is distributed over its shells in proportion to the shell occupations of the
+  !! neutral atom (the reference occupations of its species); each group of shells with a common
+  !! Hubbard U thereby receives its neutral share, and a shell that is empty in the neutral atom
+  !! stays unchanged. Within a shell the change is spread equally over the orbitals. Otherwise only
+  !! the atomic sum enters and, as before, the reference charge is placed on the first orbital of
+  !! the atom.
+  subroutine getRefChargesFromAtoms(main, atomZ0, q0)
+
+    !> Instance of DFTB+ calculator
+    type(TDftbPlusMain), intent(in) :: main
+
+    !> Reference charge of each atom
+    real(dp), intent(in) :: atomZ0(:)
+
+    !> Reference charges (atomic orbitals, atoms, spin channels)
+    real(dp), intent(out) :: q0(:,:,:)
+
+    integer :: iAt, iSp, iSh, iOrbStart, iOrbEnd
+    real(dp) :: dZ, n0Atom
+
+    @:ASSERT(size(atomZ0) == main%nAtom)
+
+    if (.not. main%isShellResolvedScc) then
+      q0(:,:,:) = 0.0_dp
+      q0(1,:,1) = atomZ0
+      return
+    end if
+
+    q0(:,:,:) = main%q0
+    do iAt = 1, main%nAtom
+      iSp = main%species0(iAt)
+      dZ = atomZ0(iAt) - sum(main%q0(:, iAt, 1))
+      n0Atom = sum(main%referenceN0(:main%orb%nShell(iSp), iSp))
+      if (abs(n0Atom) <= epsilon(1.0_dp)) then
+        q0(1, iAt, 1) = q0(1, iAt, 1) + dZ
+        cycle
+      end if
+      do iSh = 1, main%orb%nShell(iSp)
+        iOrbStart = main%orb%posShell(iSh, iSp)
+        iOrbEnd = main%orb%posShell(iSh + 1, iSp) - 1
+        q0(iOrbStart:iOrbEnd, iAt, 1) = q0(iOrbStart:iOrbEnd, iAt, 1)&
+            & + dZ * main%referenceN0(iSh, iSp) / (n0Atom * real(iOrbEnd - iOrbStart + 1, dp))
+      end do
+    end do
+
+  end subroutine getRefChargesFromAtoms
+
+
+  !> Orbital resolved reference charges from the reference charges of the shells, spread equally
+  !! over the orbitals of each shell
+  subroutine getRefChargesFromShells(main, shellZ0, q0)
+
+    !> Instance of DFTB+ calculator
+    type(TDftbPlusMain), intent(in) :: main
+
+    !> Reference charge of each shell: the shells of the first atom in the order of the basis, then
+    !! those of the second atom, etc.
+    real(dp), intent(in) :: shellZ0(:)
+
+    !> Reference charges (atomic orbitals, atoms, spin channels)
+    real(dp), intent(out) :: q0(:,:,:)
+
+    integer :: iAt, iSp, iSh, iOrbStart, iOrbEnd, ind
+
+    if (size(shellZ0) /= sum(main%orb%nShell(main%species0))) then
+      call error("Reference shell charges: wrong number of shells")
+    end if
+
+    q0(:,:,:) = main%q0
+    ind = 0
+    do iAt = 1, main%nAtom
+      iSp = main%species0(iAt)
+      do iSh = 1, main%orb%nShell(iSp)
+        ind = ind + 1
+        iOrbStart = main%orb%posShell(iSh, iSp)
+        iOrbEnd = main%orb%posShell(iSh + 1, iSp) - 1
+        q0(iOrbStart:iOrbEnd, iAt, 1) = shellZ0(ind) / real(iOrbEnd - iOrbStart + 1, dp)
+      end do
+    end do
+
+  end subroutine getRefChargesFromShells
+
+
+  !> Reference charges of the shells: the shells of the first atom in the order of the basis, then
+  !! those of the second atom, etc.
+  subroutine getRefShellCharges(main, shellZ0)
+
+    !> Instance of DFTB+ calculator
+    type(TDftbPlusMain), intent(in) :: main
+
+    !> Reference charge of each shell
+    real(dp), intent(out) :: shellZ0(:)
+
+    integer :: iAt, nShell, ind
+
+    if (size(shellZ0) /= sum(main%orb%nShell(main%species0))) then
+      call error("Reference shell charges: wrong number of shells")
+    end if
+
+    ind = 0
+    do iAt = 1, main%nAtom
+      nShell = main%orb%nShell(main%species0(iAt))
+      shellZ0(ind + 1 : ind + nShell) = main%qShell0(:nShell, iAt)
+      ind = ind + nShell
+    end do
+
+  end subroutine getRefShellCharges
+
+
   !> Net atomic charges of the current SCC input, sum over orbitals of (q0 - qInput).
   !!
   !! These are the charges the next SCC cycle starts from (after a converged cycle: the input
@@ -514,7 +627,7 @@ contains
       call error("setInputCharges: only spin unpolarised calculations without block charges are&
           & supported")
     end if
-    if (main%uniqHubbU%mHubbU > 1) then
+    if (main%isShellResolvedScc) then
       call error("setInputCharges: unsupported for shell resolved models")
     end if
 

@@ -19,7 +19,8 @@ module dftbp_api
   use dftbp_dftbplus_mainapi, only : checkSpeciesNames, doOneTdStep, finalizeTimeProp,&
       & getAtomicMasses, getCM5Charges, getCutOff, getElStatPotential, getEnergy,&
       & getExtChargeGradients, getGradients, getGrossCharges, getInputCharges, getLocalKS,&
-      & getRefCharges, getSccIterations, setInputCharges, setSccIterations, setShadowForces,&
+      & getRefCharges, getRefChargesFromAtoms, getRefChargesFromShells, getRefShellCharges,&
+      & getSccIterations, setInputCharges, setSccIterations, setShadowForces,&
       & setStressEvaluation,&
       & getStressTensor, getTdForces, initializeTimeProp, nrOfAtoms, nrOfKPoints, nrOfLocalKS,&
       & nrOfSpin, setExternalCharges, setExternalEfield, setExternalPotential, setGeometry,&
@@ -122,6 +123,10 @@ module dftbp_api
     procedure :: getRefCharges => TDftbPlus_getRefCharges
     !> Set the reference charges for neutral DFTB+ atoms
     procedure :: setRefCharges => TDftbPlus_setRefCharges
+    !> Get the reference charges of the shells of the atoms
+    procedure :: getRefShellCharges => TDftbPlus_getRefShellCharges
+    !> Set the reference charges of the shells of the atoms
+    procedure :: setRefShellCharges => TDftbPlus_setRefShellCharges
     !> Get the net atomic charges the next SCC cycle starts from
     procedure :: getInputCharges => TDftbPlus_getInputCharges
     !> Set the net atomic charges the next SCC cycle starts from
@@ -187,6 +192,8 @@ module dftbp_api
     procedure :: getAtomicMasses => TDftbPlus_getAtomicMasses
     !> Return the number of basis functions for each atom in the system
     procedure :: getNOrbitalsOnAtoms => TDftbPlus_getNOrbAtoms
+    !> Return the number of shells for each atom in the system
+    procedure :: getNShellsOnAtoms => TDftbPlus_getNShellsOnAtoms
     !> Get the maximum cutoff distance
     procedure :: getCutOff => TDftbPlus_getCutOff
     !> obtain the derivatives of atomic charges w.r.t. coordinates of atoms and ext. point charges
@@ -800,9 +807,6 @@ contains
 
     call this%checkInit()
 
-    if (this%main%uniqHubbU%mHubbU > 1) then
-      call error("Reference charge call unsupported for shell resolved models")
-    end if
     mOrb = this%main%orb%mOrb
     nAtom = nrOfAtoms(this%main)
     nSpin = this%main%nSpin
@@ -814,6 +818,9 @@ contains
 
 
   !> Set the reference atomic charges for the atoms of the system to be neutral
+  !!
+  !! With shell resolved SCC, the change of each atom's reference charge is distributed over its
+  !! shells in proportion to the shell occupations of the neutral atom.
   subroutine TDftbPlus_setRefCharges(this, z0)
 
     !> Instance
@@ -827,17 +834,57 @@ contains
 
     call this%checkInit()
 
-    if (this%main%uniqHubbU%mHubbU > 1) then
-      call error("Reference charge call unsupported for shell resolved models")
-    end if
     mOrb = this%main%orb%mOrb
     nAtom = nrOfAtoms(this%main)
     nSpin = this%main%nSpin
-    allocate(q0(mOrb, nAtom, nspin), source=0.0_dp)
-    q0(1,:,1) = z0
+    allocate(q0(mOrb, nAtom, nspin))
+    call getRefChargesFromAtoms(this%main, z0, q0)
     call setRefCharges(this%env, this%main, q0)
 
   end subroutine TDftbPlus_setRefCharges
+
+
+  !> Get the reference charges of the shells of the atoms (the valence charges of the neutral
+  !! shells, unless set)
+  subroutine TDftbPlus_getRefShellCharges(this, shellZ0)
+
+    !> Instance
+    class(TDftbPlus), intent(in) :: this
+
+    !> Reference charge of each shell: the shells of the first atom in the order of the basis, then
+    !! those of the second atom, etc. (number of shells of each atom from getNShellsOnAtoms)
+    real(dp), intent(out) :: shellZ0(:)
+
+    call this%checkInit()
+
+    call getRefShellCharges(this%main, shellZ0)
+
+  end subroutine TDftbPlus_getRefShellCharges
+
+
+  !> Set the reference charges of the shells of the atoms
+  subroutine TDftbPlus_setRefShellCharges(this, shellZ0)
+
+    !> Instance
+    class(TDftbPlus), intent(inout) :: this
+
+    !> Reference charge of each shell: the shells of the first atom in the order of the basis, then
+    !! those of the second atom, etc. (number of shells of each atom from getNShellsOnAtoms)
+    real(dp), intent(in) :: shellZ0(:)
+
+    real(dp), allocatable :: q0(:, :, :)
+    integer :: mOrb, nAtom, nSpin
+
+    call this%checkInit()
+
+    mOrb = this%main%orb%mOrb
+    nAtom = nrOfAtoms(this%main)
+    nSpin = this%main%nSpin
+    allocate(q0(mOrb, nAtom, nspin))
+    call getRefChargesFromShells(this%main, shellZ0, q0)
+    call setRefCharges(this%env, this%main, q0)
+
+  end subroutine TDftbPlus_setRefShellCharges
 
 
   !> Get the net atomic charges of the SCC input (the start of the next SCC cycle)
@@ -1227,6 +1274,22 @@ contains
     nOrbs(:) = this%main%orb%nOrbAtom
 
   end subroutine TDftbPlus_getNOrbAtoms
+
+
+  !> Returns the number of shells (angular momentum shells of the basis) of each atom in the system
+  subroutine TDftbPlus_getNShellsOnAtoms(this, nShells)
+
+    !> Instance
+    class(TDftbPlus), intent(inout) :: this
+
+    !> Number of shells of each atom
+    integer, intent(out) :: nShells(:)
+
+    call this%checkInit()
+
+    nShells(:) = this%main%orb%nShell(this%main%species0)
+
+  end subroutine TDftbPlus_getNShellsOnAtoms
 
 
   !> Gets the cutoff distance used for interactions

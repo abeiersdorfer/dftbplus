@@ -883,6 +883,25 @@ contains
   end subroutine c_DftbPlus_get_atom_nr_basis
 
 
+  !> Obtain the number of shells of each atom in the DFTB+ calculation.
+  subroutine c_DftbPlus_get_atom_nr_shells(handler, nShells) bind(C, name='dftbp_get_nr_shells')
+
+    !> Handler for the calculation
+    type(c_DftbPlus), intent(inout) :: handler
+
+    !> Number of shells of each atom
+    integer(c_int), intent(out) :: nShells(*)
+
+    type(TDftbPlusC), pointer :: instance
+    integer :: nAtom
+
+    call c_f_pointer(handler%instance, instance)
+    nAtom = instance%nrOfAtoms()
+    call instance%getNShellsOnAtoms(nShells(:nAtom))
+
+  end subroutine c_DftbPlus_get_atom_nr_shells
+
+
   !> Retrieve the maximum cutoff distance that is being used for all interactions
   function c_DftbPlus_getCutOff(handler) result(cutOff) bind(C, name='dftbp_get_cutoff')
 
@@ -1051,6 +1070,64 @@ contains
     call instance%setRefCharges(refCharges(1:nAtom))
 
   end subroutine c_DftbPlus_setRefCharge
+
+
+  !> Obtain the reference charges of the shells of the atoms
+  subroutine c_DftbPlus_getRefShellCharges(handler, shellCharges)&
+      & bind(C, name='dftbp_get_ref_shell_charges')
+
+    !> Handler for the calculation
+    type(c_DftbPlus), intent(inout) :: handler
+
+    !> Reference charge of each shell, atom by atom
+    real(c_double), intent(out) :: shellCharges(*)
+
+    !> F pointer of input arguments
+    type(TDftbPlusC), pointer :: instance
+
+    call c_f_pointer(handler%instance, instance)
+
+    call instance%getRefShellCharges(shellCharges(1:nrOfShells_(instance)))
+
+  end subroutine c_DftbPlus_getRefShellCharges
+
+
+  !> Set the reference charges of the shells of the atoms
+  subroutine c_DftbPlus_setRefShellCharges(handler, shellCharges)&
+      & bind(C, name='dftbp_set_ref_shell_charges')
+
+    !> Handler for the calculation
+    type(c_DftbPlus), intent(inout) :: handler
+
+    !> Reference charge of each shell, atom by atom
+    real(c_double), intent(in) :: shellCharges(*)
+
+    !> F pointer of input arguments
+    type(TDftbPlusC), pointer :: instance
+
+    call c_f_pointer(handler%instance, instance)
+
+    call instance%setRefShellCharges(shellCharges(1:nrOfShells_(instance)))
+
+  end subroutine c_DftbPlus_setRefShellCharges
+
+
+  !> Total number of shells of all atoms
+  function nrOfShells_(instance) result(nShellTot)
+
+    !> Instance
+    type(TDftbPlusC), intent(inout) :: instance
+
+    !> Sum of the number of shells of the atoms
+    integer :: nShellTot
+
+    integer, allocatable :: nShells(:)
+
+    allocate(nShells(instance%nrOfAtoms()))
+    call instance%getNShellsOnAtoms(nShells)
+    nShellTot = sum(nShells)
+
+  end function nrOfShells_
 
 
   !> Obtain the net atomic charges the next SCC cycle starts from (no calculation is triggered)

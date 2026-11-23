@@ -596,6 +596,17 @@ void dftbp_get_nr_orbitals(DftbPlus *instance, int *nOrbitals);
 
 
 /**
+ * Queries the number of shells (angular momentum shells of the basis) of each atom in current
+ * geometry.
+ *
+ * \param[inout] instance Handler of the DFTB+ instance.
+ *
+ * \param[out] nShells Number of shells on each atom. Shape: [natom].
+ */
+void dftbp_get_nr_shells(DftbPlus *instance, int *nShells);
+
+
+/**
  * Queries the masses for each atom in current geometry.
  *
  * \param[inout] instance Handler of the DFTB+ instance.
@@ -663,11 +674,38 @@ void dftbp_get_ref_charges(DftbPlus *instance, double *charges);
 /**
  * Sets the reference valence charges of the atoms (effective Z).
  *
+ * With shell resolved SCC, the change of each atom's reference charge is distributed over its
+ * shells in proportion to the shell occupations of the neutral atom.
+ *
  * \param[inout] instance Handler of the DFTB+ instance.
  *
- * \param[in] charges reference charges on each atomic shell. Shape: [natom].
+ * \param[in] charges reference charges of each atom. Shape: [natom].
  */
 void dftbp_set_ref_charges(DftbPlus *instance, double *charges);
+
+
+/**
+ * Queries the reference valence charges of the shells of the atoms.
+ *
+ * \param[inout] instance Handler of the DFTB+ instance.
+ *
+ * \param[out] charges reference charge of each shell: the shells of the first atom in the order of
+ *      the basis, then those of the second atom, etc. (number of shells of each atom from
+ *      dftbp_get_nr_shells). Shape: [sum of the numbers of shells].
+ */
+void dftbp_get_ref_shell_charges(DftbPlus *instance, double *charges);
+
+
+/**
+ * Sets the reference valence charges of the shells of the atoms. The charge of a shell is spread
+ * equally over its orbitals.
+ *
+ * \param[inout] instance Handler of the DFTB+ instance.
+ *
+ * \param[in] charges reference charge of each shell, in the layout of dftbp_get_ref_shell_charges.
+ *     Shape: [sum of the numbers of shells].
+ */
+void dftbp_set_ref_shell_charges(DftbPlus *instance, const double *charges);
 
 
 /**
