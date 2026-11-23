@@ -68,6 +68,11 @@ Fixed
   correction, whose energy E depends on the cell: +E/V on the diagonal
   elements in the plane of the slab, -E/V on the one along the normal.
 
+- The gradient of the electrostatic potential of the atomic charges (API
+  getElStatPotential with gradients) read past the charge array for
+  periodic systems, as the positions passed include the periodic images:
+  undefined results, or an abort in builds with bounds checking.
+
 
 26.1 (2026-11-20)
 =================

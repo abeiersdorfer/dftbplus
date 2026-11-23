@@ -46,6 +46,7 @@ runsettings_stress_xl #? not WITH_MPI or MPI_PROCS == 1
 runsettings_scc     #? not WITH_MPI or MPI_PROCS == 1
 runsettings_shadow  #? not WITH_MPI or MPI_PROCS == 1
 runsettingsc        #? (not WITH_MPI or MPI_PROCS == 1) and defined('WITH_C_EXECUTABLES')
+periodicpot         #? not WITH_MPI
 mpi_intcharges_c    #? WITH_MPI and (MPI_PROCS % 2 == 0) and MPI_PROCS <= 4 and defined('WITH_C_EXECUTABLES')
 simple_cpp          #? WITH_CXX and not WITH_MPI
 deriv_responses/1   #? not WITH_MPI

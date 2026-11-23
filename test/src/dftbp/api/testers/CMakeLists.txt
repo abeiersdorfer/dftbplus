@@ -100,6 +100,9 @@ target_link_libraries(test_intcharges dftbplus)
 add_executable(test_refshellcharges test_refshellcharges.f90 $<TARGET_OBJECTS:test_api_utils>)
 target_link_libraries(test_refshellcharges dftbplus)
 
+add_executable(test_periodicpot test_periodicpot.f90 $<TARGET_OBJECTS:test_api_utils>)
+target_link_libraries(test_periodicpot dftbplus)
+
 add_executable(test_qdepextpot test_qdepextpot.f90 $<TARGET_OBJECTS:test_api_utils>)
 target_link_libraries(test_qdepextpot dftbplus)
 
