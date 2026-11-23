@@ -1053,6 +1053,94 @@ contains
   end subroutine c_DftbPlus_setRefCharge
 
 
+  !> Obtain the net atomic charges the next SCC cycle starts from (no calculation is triggered)
+  subroutine c_DftbPlus_getInputCharges(handler, atomCharges)&
+      & bind(C, name='dftbp_get_input_charges')
+
+    !> Handler for the calculation
+    type(c_DftbPlus), intent(inout) :: handler
+
+    !> Resulting net atomic charges
+    real(c_double), intent(out) :: atomCharges(*)
+
+    type(TDftbPlusC), pointer :: instance
+    integer :: nAtom
+
+    call c_f_pointer(handler%instance, instance)
+    nAtom = instance%nrOfAtoms()
+    call instance%getInputCharges(atomCharges(1:nAtom))
+
+  end subroutine c_DftbPlus_getInputCharges
+
+
+  !> Set the net atomic charges the next SCC cycle starts from (no calculation is triggered)
+  subroutine c_DftbPlus_setInputCharges(handler, atomCharges)&
+      & bind(C, name='dftbp_set_input_charges')
+
+    !> Handler for the calculation
+    type(c_DftbPlus), intent(inout) :: handler
+
+    !> Provided net atomic charges
+    real(c_double), intent(in) :: atomCharges(*)
+
+    type(TDftbPlusC), pointer :: instance
+    integer :: nAtom
+
+    call c_f_pointer(handler%instance, instance)
+    nAtom = instance%nrOfAtoms()
+    call instance%setInputCharges(atomCharges(1:nAtom))
+
+  end subroutine c_DftbPlus_setInputCharges
+
+
+  !> Obtain the maximal number of SCC iterations and whether SCC convergence is required (1) or not
+  !! (0)
+  subroutine c_DftbPlus_getSccIterations(handler, maxSccIter, requireConvergence)&
+      & bind(C, name='dftbp_get_scc_iterations')
+
+    !> Handler for the calculation
+    type(c_DftbPlus), intent(inout) :: handler
+
+    !> Maximal number of SCC iterations
+    integer(c_int), intent(out) :: maxSccIter
+
+    !> 1 if an unconverged SCC cycle is an error, 0 if it is only warned about
+    integer(c_int), intent(out) :: requireConvergence
+
+    type(TDftbPlusC), pointer :: instance
+    integer :: maxIter
+    logical :: isRequired
+
+    call c_f_pointer(handler%instance, instance)
+    call instance%getSccIterations(maxIter, isRequired)
+    maxSccIter = int(maxIter, c_int)
+    requireConvergence = merge(1_c_int, 0_c_int, isRequired)
+
+  end subroutine c_DftbPlus_getSccIterations
+
+
+  !> Set the maximal number of SCC iterations and whether SCC convergence is required (non-zero) or
+  !! not (0)
+  subroutine c_DftbPlus_setSccIterations(handler, maxSccIter, requireConvergence)&
+      & bind(C, name='dftbp_set_scc_iterations')
+
+    !> Handler for the calculation
+    type(c_DftbPlus), intent(inout) :: handler
+
+    !> Maximal number of SCC iterations
+    integer(c_int), value, intent(in) :: maxSccIter
+
+    !> Non-zero if an unconverged SCC cycle is an error
+    integer(c_int), value, intent(in) :: requireConvergence
+
+    type(TDftbPlusC), pointer :: instance
+
+    call c_f_pointer(handler%instance, instance)
+    call instance%setSccIterations(int(maxSccIter), requireConvergence /= 0_c_int)
+
+  end subroutine c_DftbPlus_setSccIterations
+
+
   !> Set external charges
   subroutine c_DftbPlus_setExternalCharges(handler, nExtCharges, chargeCoords, charges)&
       & bind(C, name='dftbp_set_external_charges')

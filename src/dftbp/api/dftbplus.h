@@ -671,6 +671,61 @@ void dftbp_set_ref_charges(DftbPlus *instance, double *charges);
 
 
 /**
+ * Queries the net atomic charges of the SCC input, i.e. the charges the next SCC cycle starts from.
+ * No calculation is triggered.
+ *
+ * \param[inout] instance Handler of the DFTB+ instance.
+ *
+ * \param[out] charges Net charges on each atom (same sign convention as dftbp_get_gross_charges).
+ *     Shape: [natom].
+ */
+void dftbp_get_input_charges(DftbPlus *instance, double *charges);
+
+
+/**
+ * Sets the net atomic charges the next SCC cycle starts from (e.g. extrapolated from previous MD
+ * steps). No calculation is triggered; the converged result does not depend on it, only the number
+ * of SCC iterations. Spin unpolarised, non shell resolved SCC only.
+ *
+ * \param[inout] instance Handler of the DFTB+ instance.
+ *
+ * \param[in] charges Net charges on each atom (same sign convention as dftbp_get_gross_charges).
+ *     Shape: [natom].
+ */
+void dftbp_set_input_charges(DftbPlus *instance, const double *charges);
+
+
+/**
+ * Queries the maximal number of SCC iterations per geometry and whether SCC convergence is
+ * required.
+ *
+ * \param[inout] instance Handler of the DFTB+ instance.
+ *
+ * \param[out] maxIterations Maximal number of SCC iterations.
+ *
+ * \param[out] requireConvergence 1 if an unconverged SCC cycle is an error, 0 if it is only warned
+ *      about.
+ */
+void dftbp_get_scc_iterations(DftbPlus *instance, int *maxIterations, int *requireConvergence);
+
+
+/**
+ * Sets the maximal number of SCC iterations per geometry and whether SCC convergence is required.
+ * For predictor-corrector MD drivers that run a fixed, small number of SCC iterations per step from
+ * extrapolated charges (dftbp_set_input_charges). Energies and forces of an unconverged cycle are
+ * evaluated with the output charges of its last iteration.
+ *
+ * \param[inout] instance Handler of the DFTB+ instance.
+ *
+ * \param[in] maxIterations Maximal number of SCC iterations (>= 1, not above MaxSCCIterations of
+ *      the input).
+ *
+ * \param[in] requireConvergence Non-zero: an unconverged SCC cycle is an error; 0: only a warning.
+ */
+void dftbp_set_scc_iterations(DftbPlus *instance, int maxIterations, int requireConvergence);
+
+
+/**
  * Sets external charges.
  *
  * \param[inout] instance Handler of the DFTB+ instance.

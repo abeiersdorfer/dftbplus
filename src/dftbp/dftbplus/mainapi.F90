@@ -33,10 +33,12 @@ module dftbp_dftbplus_mainapi
   private
   public :: checkSpeciesNames, doOneTdStep, finalizeTimeProp, getAtomicMasses, getCM5Charges
   public :: getCutOff, getElStatPotential, getEnergy, getExtChargeGradients, getGradients
-  public :: getGrossCharges, getLocalKS, getRefCharges, getStressTensor, getTdForces
+  public :: getGrossCharges, getInputCharges, getLocalKS, getRefCharges, getSccIterations
+  public :: getStressTensor, getTdForces
   public :: initializeTimeProp, nrOfAtoms, nrOfKPoints, nrOfLocalKS, nrOfSpin, setElectronNumber
   public :: setExternalCharges, setExternalEfield, setExternalPotential, setGeometry
-  public :: setNeighbourList, setQDepExtPotProxy, setRefCharges, setTdCoordsAndVelos
+  public :: setInputCharges, setNeighbourList, setQDepExtPotProxy, setRefCharges, setSccIterations
+  public :: setTdCoordsAndVelos
   public :: setTdElectricField, updateDataDependentOnSpeciesOrdering, getChargeDerivatives
 
 
@@ -432,6 +434,130 @@ contains
     call recalcGeometry(env, main)
 
   end subroutine setRefCharges
+
+
+  !> Net atomic charges of the current SCC input, sum over orbitals of (q0 - qInput).
+  !!
+  !! These are the charges the next SCC cycle starts from (after a converged cycle: the input
+  !! charges of its last iteration). Does not trigger a calculation.
+  subroutine getInputCharges(main, atomCharges)
+
+    !> Instance of DFTB+ calculator
+    type(TDftbPlusMain), intent(in) :: main
+
+    !> Net atomic charges (electron excess negative)
+    real(dp), intent(out) :: atomCharges(:)
+
+    if (.not. allocated(main%qInput)) then
+      call error("getInputCharges: no SCC input charges available")
+    end if
+    atomCharges(:) = sum(main%q0(:,:,1) - main%qInput(:,:,1), dim=1)
+
+  end subroutine getInputCharges
+
+
+  !> Sets the net atomic charges from which the next SCC cycle starts (SCC charge
+  !! extrapolation/prediction).
+  !!
+  !! The change of each atom's population is distributed over its orbitals in proportion to the
+  !! reference occupation q0, so this is exact for models where only the atomic charge enters the
+  !! SCC (no shell resolved SCC). Does not trigger a calculation; the reference charges q0 are
+  !! unchanged.
+  subroutine setInputCharges(env, main, atomCharges)
+
+    !> Computational enviroment instance
+    type(TEnvironment), intent(inout) :: env
+
+    !> Instance of DFTB+ calculator
+    type(TDftbPlusMain), intent(inout) :: main
+
+    !> Net atomic charges (electron excess negative)
+    real(dp), intent(in) :: atomCharges(:)
+
+    integer :: iAt
+    real(dp) :: q0Sum, dPop
+
+  #:block DEBUG_CODE
+
+    character(*), parameter :: routine = 'setInputCharges'
+
+    call checkExactCoherence(env, atomCharges, "Input charges in "//routine)
+
+  #:endblock DEBUG_CODE
+
+    if (.not. (main%tSccCalc .and. allocated(main%qInput) .and. allocated(main%uniqHubbU))) then
+      call error("setInputCharges: requires an SCC calculation")
+    end if
+    if (main%nSpin /= 1 .or. allocated(main%qBlockIn) .or. allocated(main%qiBlockIn)) then
+      call error("setInputCharges: only spin unpolarised calculations without block charges are&
+          & supported")
+    end if
+    if (main%uniqHubbU%mHubbU > 1) then
+      call error("setInputCharges: unsupported for shell resolved models")
+    end if
+
+    do iAt = 1, size(atomCharges)
+      q0Sum = sum(main%q0(:, iAt, 1))
+      dPop = (q0Sum - atomCharges(iAt)) - sum(main%qInput(:, iAt, 1))
+      if (abs(q0Sum) > epsilon(1.0_dp)) then
+        main%qInput(:, iAt, 1) = main%qInput(:, iAt, 1) + dPop * main%q0(:, iAt, 1) / q0Sum
+      else
+        main%qInput(1, iAt, 1) = main%qInput(1, iAt, 1) + dPop
+      end if
+    end do
+    call OrbitalEquiv_reduce(main%qInput, main%iEqOrbitals, main%orb,&
+        & main%qInpRed(1:main%nIneqOrb))
+
+  end subroutine setInputCharges
+
+
+  !> Maximal number of SCC iterations per geometry and whether a cycle that is not converged after
+  !! them is an error
+  subroutine getSccIterations(main, maxSccIter, isSccConvRequired)
+
+    !> Instance of DFTB+ calculator
+    type(TDftbPlusMain), intent(in) :: main
+
+    !> Maximal number of SCC iterations
+    integer, intent(out) :: maxSccIter
+
+    !> Is SCC convergence required (an unconverged cycle stops the program) or only warned about?
+    logical, intent(out) :: isSccConvRequired
+
+    maxSccIter = main%maxSccIter
+    isSccConvRequired = main%isSccConvRequired
+
+  end subroutine getSccIterations
+
+
+  !> Sets the maximal number of SCC iterations per geometry and whether convergence is required.
+  !!
+  !! Meant for predictor-corrector MD drivers that run a fixed, small number of SCC iterations per
+  !! step from extrapolated charges (setInputCharges). Energies and forces of an unconverged cycle
+  !! are evaluated with the output charges of its last iteration. The value must not exceed
+  !! MaxSCCIterations of the input (mixer memory).
+  subroutine setSccIterations(main, maxSccIter, isSccConvRequired)
+
+    !> Instance of DFTB+ calculator
+    type(TDftbPlusMain), intent(inout) :: main
+
+    !> Maximal number of SCC iterations
+    integer, intent(in) :: maxSccIter
+
+    !> Is SCC convergence required?
+    logical, intent(in) :: isSccConvRequired
+
+    if (.not. main%tSccCalc) then
+      call error("setSccIterations: requires an SCC calculation")
+    end if
+    if (maxSccIter < 1) then
+      call error("setSccIterations: at least one SCC iteration is needed")
+    end if
+    main%maxSccIter = maxSccIter
+    main%minSccIter = min(main%minSccIter, maxSccIter)
+    main%isSccConvRequired = isSccConvRequired
+
+  end subroutine setSccIterations
 
 
   !> Updates the number of electrons to set a net charge

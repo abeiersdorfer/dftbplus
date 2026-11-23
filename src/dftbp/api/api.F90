@@ -18,7 +18,8 @@ module dftbp_api
   use dftbp_dftbplus_inputdata, only : TInputData
   use dftbp_dftbplus_mainapi, only : checkSpeciesNames, doOneTdStep, finalizeTimeProp,&
       & getAtomicMasses, getCM5Charges, getCutOff, getElStatPotential, getEnergy,&
-      & getExtChargeGradients, getGradients, getGrossCharges, getLocalKS, getRefCharges,&
+      & getExtChargeGradients, getGradients, getGrossCharges, getInputCharges, getLocalKS,&
+      & getRefCharges, getSccIterations, setInputCharges, setSccIterations,&
       & getStressTensor, getTdForces, initializeTimeProp, nrOfAtoms, nrOfKPoints, nrOfLocalKS,&
       & nrOfSpin, setExternalCharges, setExternalEfield, setExternalPotential, setGeometry,&
       & setNeighbourList, setQDepExtPotProxy, setRefCharges, setTdCoordsAndVelos,&
@@ -120,6 +121,14 @@ module dftbp_api
     procedure :: getRefCharges => TDftbPlus_getRefCharges
     !> Set the reference charges for neutral DFTB+ atoms
     procedure :: setRefCharges => TDftbPlus_setRefCharges
+    !> Get the net atomic charges the next SCC cycle starts from
+    procedure :: getInputCharges => TDftbPlus_getInputCharges
+    !> Set the net atomic charges the next SCC cycle starts from
+    procedure :: setInputCharges => TDftbPlus_setInputCharges
+    !> Get the maximal number of SCC iterations and whether convergence is required
+    procedure :: getSccIterations => TDftbPlus_getSccIterations
+    !> Set the maximal number of SCC iterations and whether convergence is required
+    procedure :: setSccIterations => TDftbPlus_setSccIterations
     !> Get electrostatic potential at specified points
     procedure :: getElStatPotential => TDftbPlus_getElStatPotential
     !> Return the number of DFTB+ atoms in the system
@@ -824,6 +833,76 @@ contains
     call setRefCharges(this%env, this%main, q0)
 
   end subroutine TDftbPlus_setRefCharges
+
+
+  !> Get the net atomic charges of the SCC input (the start of the next SCC cycle)
+  subroutine TDftbPlus_getInputCharges(this, atomCharges)
+
+    !> Instance
+    class(TDftbPlus), intent(in) :: this
+
+    !> Net atomic charges
+    real(dp), intent(out) :: atomCharges(:)
+
+    call this%checkInit()
+
+    call getInputCharges(this%main, atomCharges)
+
+  end subroutine TDftbPlus_getInputCharges
+
+
+  !> Set the net atomic charges the next SCC cycle starts from
+  subroutine TDftbPlus_setInputCharges(this, atomCharges)
+
+    !> Instance
+    class(TDftbPlus), intent(inout) :: this
+
+    !> Net atomic charges
+    real(dp), intent(in) :: atomCharges(:)
+
+    call this%checkInit()
+
+    call setInputCharges(this%env, this%main, atomCharges)
+
+  end subroutine TDftbPlus_setInputCharges
+
+
+  !> Get the maximal number of SCC iterations and whether convergence is required
+  subroutine TDftbPlus_getSccIterations(this, maxSccIter, isSccConvRequired)
+
+    !> Instance
+    class(TDftbPlus), intent(in) :: this
+
+    !> Maximal number of SCC iterations
+    integer, intent(out) :: maxSccIter
+
+    !> Is SCC convergence required?
+    logical, intent(out) :: isSccConvRequired
+
+    call this%checkInit()
+
+    call getSccIterations(this%main, maxSccIter, isSccConvRequired)
+
+  end subroutine TDftbPlus_getSccIterations
+
+
+  !> Set the maximal number of SCC iterations and whether convergence is required
+  subroutine TDftbPlus_setSccIterations(this, maxSccIter, isSccConvRequired)
+
+    !> Instance
+    class(TDftbPlus), intent(inout) :: this
+
+    !> Maximal number of SCC iterations
+    integer, intent(in) :: maxSccIter
+
+    !> Is SCC convergence required?
+    logical, intent(in) :: isSccConvRequired
+
+    call this%checkInit()
+
+    call setSccIterations(this%main, maxSccIter, isSccConvRequired)
+
+  end subroutine TDftbPlus_setSccIterations
 
 
   !> Returns electrostatic potential, and optionally the gradient, at specified points
