@@ -1161,11 +1161,11 @@ contains
     end if
 
     if (this%tLatticeChanged) then
-      call handleLatticeChange(env, this%latVec, this%scc, this%tblite, this, this%tStress,&
-          & this%extPressure, this%cutOff%mCutOff, this%repulsive, this%dispersion, this%solvation,&
-          & this%cm5Cont, this%recVec, this%invLatVec, this%cellVol, this%recCellVol,&
-          & this%extLatDerivs, this%cellVec, this%rCellVec, this%boundaryCond, this%transpar,&
-          & errStatus)
+      call handleLatticeChange(env, this%latVec, this%scc, this%tblite, this,&
+          & this%tStress .or. this%isStressAvailable, this%extPressure, this%cutOff%mCutOff,&
+          & this%repulsive, this%dispersion, this%solvation, this%cm5Cont, this%recVec,&
+          & this%invLatVec, this%cellVol, this%recCellVol, this%extLatDerivs, this%cellVec,&
+          & this%rCellVec, this%boundaryCond, this%transpar, errStatus)
       @:PROPAGATE_ERROR(errStatus)
       this%tLatticeChanged = .false.
     end if

@@ -915,6 +915,10 @@ module dftbp_dftbplus_initprogram
     !> Can stress be calculated?
     logical :: tStress
 
+    !> Value of tStress after initialisation (tStress itself can be switched off and on again
+    !! through the API)
+    logical :: isStressAvailable = .false.
+
     !> Should XLBOMD be used in MD
     logical :: isXlbomd
 
@@ -2177,6 +2181,7 @@ contains
     ! with forces
     this%tStress = (this%tPeriodic .and. this%tForces .and. .not.this%tNegf .and. this%tStress&
         & .and. .not. this%isHybridXc)
+    this%isStressAvailable = this%tStress
 
     this%nMovedAtom = input%ctrl%nrMoved
     this%nMovedCoord = 3 * this%nMovedAtom

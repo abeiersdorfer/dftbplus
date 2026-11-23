@@ -1160,6 +1160,24 @@ contains
   end subroutine c_DftbPlus_setShadowForces
 
 
+  !> Switch the evaluation of the stress tensor with every geometry off (0) or back on (non-zero)
+  subroutine c_DftbPlus_setStressEvaluation(handler, evaluate)&
+      & bind(C, name='dftbp_set_stress_evaluation')
+
+    !> Handler for the calculation
+    type(c_DftbPlus), intent(inout) :: handler
+
+    !> 0: no stress with the following geometries; non-zero: as set by the initialisation
+    integer(c_int), value, intent(in) :: evaluate
+
+    type(TDftbPlusC), pointer :: instance
+
+    call c_f_pointer(handler%instance, instance)
+    call instance%setStressEvaluation(evaluate /= 0_c_int)
+
+  end subroutine c_DftbPlus_setStressEvaluation
+
+
   !> Set external charges
   subroutine c_DftbPlus_setExternalCharges(handler, nExtCharges, chargeCoords, charges)&
       & bind(C, name='dftbp_set_external_charges')

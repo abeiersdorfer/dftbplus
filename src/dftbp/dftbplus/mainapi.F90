@@ -40,7 +40,7 @@ module dftbp_dftbplus_mainapi
   public :: initializeTimeProp, nrOfAtoms, nrOfKPoints, nrOfLocalKS, nrOfSpin, setElectronNumber
   public :: setExternalCharges, setExternalEfield, setExternalPotential, setGeometry
   public :: setInputCharges, setNeighbourList, setQDepExtPotProxy, setRefCharges, setSccIterations
-  public :: setShadowForces
+  public :: setShadowForces, setStressEvaluation
   public :: setTdCoordsAndVelos
   public :: setTdElectricField, updateDataDependentOnSpeciesOrdering, getChargeDerivatives
 
@@ -605,6 +605,26 @@ contains
     main%isXlbomd = isShadow
 
   end subroutine setShadowForces
+
+
+  !> Switches the evaluation of the stress tensor with every geometry off or back on.
+  !!
+  !! A periodic calculation with forces evaluates the stress with every geometry. A driver that
+  !! needs it for some geometries only (or never) can switch it off for the others; energy and
+  !! forces are not affected. Switching on restores the setting of the initialisation, i.e. it has
+  !! no effect if the stress was not evaluated then. While the stress is off, getStressTensor
+  !! evaluates the geometry a second time, as for an instance initialised without stress.
+  subroutine setStressEvaluation(main, isEvaluated)
+
+    !> Instance of DFTB+ calculator
+    type(TDftbPlusMain), intent(inout) :: main
+
+    !> Evaluate the stress with every geometry (if the calculation was initialised with it)?
+    logical, intent(in) :: isEvaluated
+
+    main%tStress = isEvaluated .and. main%isStressAvailable
+
+  end subroutine setStressEvaluation
 
 
   !> Updates the number of electrons to set a net charge

@@ -741,6 +741,21 @@ void dftbp_set_shadow_forces(DftbPlus *instance, int shadow);
 
 
 /**
+ * Switches the evaluation of the stress tensor with every geometry off or back on. A periodic
+ * calculation with forces evaluates the stress with every geometry; a driver that needs it for some
+ * geometries only can switch it off for the others (energy and forces are not affected). Switching
+ * on restores the setting of the initialisation. While the stress is off, dftbp_get_stress_tensor()
+ * evaluates the geometry a second time.
+ *
+ * \param[inout] instance Handler of the DFTB+ instance.
+ *
+ * \param[in] evaluate 0: no stress with the following geometries; non-zero: as set by the
+ *      initialisation.
+ */
+void dftbp_set_stress_evaluation(DftbPlus *instance, int evaluate);
+
+
+/**
  * Sets external charges.
  *
  * \param[inout] instance Handler of the DFTB+ instance.

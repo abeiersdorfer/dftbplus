@@ -20,6 +20,7 @@ module dftbp_api
       & getAtomicMasses, getCM5Charges, getCutOff, getElStatPotential, getEnergy,&
       & getExtChargeGradients, getGradients, getGrossCharges, getInputCharges, getLocalKS,&
       & getRefCharges, getSccIterations, setInputCharges, setSccIterations, setShadowForces,&
+      & setStressEvaluation,&
       & getStressTensor, getTdForces, initializeTimeProp, nrOfAtoms, nrOfKPoints, nrOfLocalKS,&
       & nrOfSpin, setExternalCharges, setExternalEfield, setExternalPotential, setGeometry,&
       & setNeighbourList, setQDepExtPotProxy, setRefCharges, setTdCoordsAndVelos,&
@@ -131,6 +132,8 @@ module dftbp_api
     procedure :: setSccIterations => TDftbPlus_setSccIterations
     !> Switch the extended-Lagrangian (shadow potential) energy and force expressions on or off
     procedure :: setShadowForces => TDftbPlus_setShadowForces
+    !> Switch the evaluation of the stress tensor with every geometry off or back on
+    procedure :: setStressEvaluation => TDftbPlus_setStressEvaluation
     !> Get electrostatic potential at specified points
     procedure :: getElStatPotential => TDftbPlus_getElStatPotential
     !> Return the number of DFTB+ atoms in the system
@@ -921,6 +924,22 @@ contains
     call setShadowForces(this%main, isShadow)
 
   end subroutine TDftbPlus_setShadowForces
+
+
+  !> Switch the evaluation of the stress tensor with every geometry off or back on
+  subroutine TDftbPlus_setStressEvaluation(this, isEvaluated)
+
+    !> Instance
+    class(TDftbPlus), intent(inout) :: this
+
+    !> Evaluate the stress with every geometry (if the calculation was initialised with it)?
+    logical, intent(in) :: isEvaluated
+
+    call this%checkInit()
+
+    call setStressEvaluation(this%main, isEvaluated)
+
+  end subroutine TDftbPlus_setStressEvaluation
 
 
   !> Returns electrostatic potential, and optionally the gradient, at specified points
