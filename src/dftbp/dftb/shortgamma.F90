@@ -107,6 +107,7 @@ module dftbp_dftb_shortgamma
     procedure :: addGradientsDc
     procedure :: addStressDc
     procedure :: addGradientsDcXlbomd
+    procedure :: addStressDcXlbomd
     procedure :: addDerivativeMatrix
 
   end type TShortGamma
@@ -575,6 +576,101 @@ contains
     end do
 
   end subroutine addGradientsDcXlbomd
+
+
+  !> Adds the "double counting" contribution of the stress using the linearized XLBOMD formulation
+  !! with auxiliary charges: addStressDc with the charge product q_A q_B replaced by
+  !! qOut_A n_B + n_A qOut_B - n_A n_B, as in addGradientsDcXlbomd.
+  subroutine addStressDcXlbomd(this, dQInShell, dQOutShell, coords, species, orb, volume,&
+      & iNeighbour, img2CentCell, stress)
+
+    !> Instance
+    class(TShortGamma), intent(in) :: this
+
+    !> Input charges
+    real(dp), intent(in) :: dQInShell(:,:)
+
+    !> Output charges
+    real(dp), intent(in) :: dQOutShell(:,:)
+
+    !> Atom coordinates
+    real(dp), intent(in) :: coords(:,:)
+
+    !> Chemical species
+    integer, intent(in) :: species(:)
+
+    !> Orbital information
+    type(TOrbitals), intent(in) :: orb
+
+    !> Volume of the system
+    real(dp), intent(in) :: volume
+
+    !> Neighbours around atoms
+    integer, intent(in) :: iNeighbour(0:,:)
+
+    !> Image to real atom indexing
+    integer, intent(in) :: img2CentCell(:)
+
+    !> Stress tensor which value should be added to
+    real(dp), intent(inout) :: stress(:,:)
+
+    integer :: iAt1, iAt2, iAt2f, iU1, iU2, iNeigh, ii, jj, iSp1, iSp2
+    real(dp) :: rab, tmpGammaPrime, u1, u2, prefac
+    real(dp) :: intermed(3), vect(3), st(3, 3)
+    real(dp), allocatable :: dQInUniqU(:,:), dQOutUniqU(:,:)
+
+    allocate(dQInUniqU(this%hubbU_%mHubbU, this%nAtom_))
+    call this%hubbU_%sumOverUniqueU(dQInShell, species, orb, dQInUniqU)
+    allocate(dQOutUniqU(this%hubbU_%mHubbU, this%nAtom_))
+    call this%hubbU_%sumOverUniqueU(dQOutShell, species, orb, dQOutUniqU)
+
+    st(:,:) = 0.0_dp
+    do iAt1 = 1, this%nAtom_
+      iSp1 = species(iAt1)
+      do iNeigh = 1, maxval(this%nNeigh_(:,:,:, iAt1))
+        iAt2 = iNeighbour(iNeigh, iAt1)
+        iAt2f = img2CentCell(iAt2)
+        iSp2 = species(iAt2f)
+        vect(:) = coords(:,iAt1) - coords(:,iAt2)
+        rab = sqrt(sum((vect)**2))
+        intermed(:) = 0.0_dp
+        do iU1 = 1, this%hubbU_%nHubbU(species(iAt1))
+          u1 = this%hubbU_%uniqHubbU(iU1, iSp1)
+          do iU2 = 1, this%hubbU_%nHubbU(species(iAt2f))
+            u2 = this%hubbU_%uniqHubbU(iU2, species(iAt2f))
+            if (iNeigh <= this%nNeigh_(iU2, iU1, species(iAt2f), iAt1)) then
+              if (this%damping_%isDamped(iSp1) .or. this%damping_%isDamped(iSp2)) then
+                tmpGammaPrime = expGammaDampedPrime(rab, u2, u1, this%damping_%exponent)
+              else
+                tmpGammaPrime = expGammaPrime(rab, u2, u1)
+              end if
+              prefac = dQOutUniqU(iU1, iAt1) * dQInUniqU(iU2, iAt2f)&
+                  & + dQInUniqU(iU1, iAt1) * dQOutUniqU(iU2, iAt2f)&
+                  & - dQInUniqU(iU1, iAt1) * dQInUniqU(iU2, iAt2f)
+              intermed(:) = intermed - prefac * tmpGammaPrime * vect / rab
+            end if
+          end do
+        end do
+        if (iAt2f /= iAt1) then
+          do ii = 1, 3
+            do jj = 1, 3
+              st(jj,ii) = st(jj,ii) + (vect(jj) * intermed(ii) + intermed(jj) * vect(ii))
+            end do
+          end do
+        else
+          do ii = 1, 3
+            do jj = 1, 3
+              st(jj,ii) = st(jj,ii) + 0.5_dp * (vect(jj) * intermed(ii) + intermed(jj) * vect(ii))
+            end do
+          end do
+        end if
+      end do
+    end do
+
+    st(:,:) = -0.5_dp * st / volume
+    stress(:,:) = stress + st
+
+  end subroutine addStressDcXlbomd
 
 
   !> Adds the atom pair resolved gradients.

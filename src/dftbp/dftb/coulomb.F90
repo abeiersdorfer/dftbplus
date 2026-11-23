@@ -467,7 +467,8 @@ contains
 
 
   !> Get stress tensor contributions
-  subroutine addStress(this, env, coords, species, iNeighbour, img2CentCell, stress)
+  subroutine addStress(this, env, coords, species, iNeighbour, img2CentCell, stress,&
+      & dQOutAtom)
 
     !> Data structure
     class(TCoulomb), intent(in) :: this
@@ -490,7 +491,10 @@ contains
     !> Stress tensor contributions
     real(dp), intent(inout) :: stress(:,:)
 
-    real(dp) :: stTmp(3,3)
+    !> Negative gross charge per atom (present for XLBOMD)
+    real(dp), intent(in), optional :: dQOutAtom(:)
+
+    real(dp) :: stTmp(3,3), stTmp2(3,3)
 
     @:ASSERT(this%coordsUpdated_)
     @:ASSERT(this%chargesUpdated_)
@@ -498,8 +502,18 @@ contains
 
     ! 1/R contribution
     stTmp = 0.0_dp
-    call invRStress(env, this%nAtom_, coords, this%neighList_, this%gLatPoints_, this%alpha,&
-        & this%volume_, this%deltaQAtom_, stTmp)
+    if (present(dQOutAtom)) then
+      ! The stress S[x] is a quadratic form of the charges. Linearized XLBOMD form with input
+      ! charges n and output charges q: 2 S[q,n] - S[n,n] = S[q] - S[q - n]
+      call invRStress(env, this%nAtom_, coords, this%neighList_, this%gLatPoints_, this%alpha,&
+          & this%volume_, dQOutAtom, stTmp)
+      call invRStress(env, this%nAtom_, coords, this%neighList_, this%gLatPoints_, this%alpha,&
+          & this%volume_, dQOutAtom - this%deltaQAtom_, stTmp2)
+      stTmp(:,:) = stTmp - stTmp2
+    else
+      call invRStress(env, this%nAtom_, coords, this%neighList_, this%gLatPoints_, this%alpha,&
+          & this%volume_, this%deltaQAtom_, stTmp)
+    end if
 
     stress(:,:) = stress - 0.5_dp * stTmp
 

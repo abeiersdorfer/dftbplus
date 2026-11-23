@@ -19,7 +19,7 @@ module dftbp_api
   use dftbp_dftbplus_mainapi, only : checkSpeciesNames, doOneTdStep, finalizeTimeProp,&
       & getAtomicMasses, getCM5Charges, getCutOff, getElStatPotential, getEnergy,&
       & getExtChargeGradients, getGradients, getGrossCharges, getInputCharges, getLocalKS,&
-      & getRefCharges, getSccIterations, setInputCharges, setSccIterations,&
+      & getRefCharges, getSccIterations, setInputCharges, setSccIterations, setShadowForces,&
       & getStressTensor, getTdForces, initializeTimeProp, nrOfAtoms, nrOfKPoints, nrOfLocalKS,&
       & nrOfSpin, setExternalCharges, setExternalEfield, setExternalPotential, setGeometry,&
       & setNeighbourList, setQDepExtPotProxy, setRefCharges, setTdCoordsAndVelos,&
@@ -129,6 +129,8 @@ module dftbp_api
     procedure :: getSccIterations => TDftbPlus_getSccIterations
     !> Set the maximal number of SCC iterations and whether convergence is required
     procedure :: setSccIterations => TDftbPlus_setSccIterations
+    !> Switch the extended-Lagrangian (shadow potential) energy and force expressions on or off
+    procedure :: setShadowForces => TDftbPlus_setShadowForces
     !> Get electrostatic potential at specified points
     procedure :: getElStatPotential => TDftbPlus_getElStatPotential
     !> Return the number of DFTB+ atoms in the system
@@ -903,6 +905,22 @@ contains
     call setSccIterations(this%main, maxSccIter, isSccConvRequired)
 
   end subroutine TDftbPlus_setSccIterations
+
+
+  !> Switch the extended-Lagrangian (shadow potential) energy and force expressions on or off
+  subroutine TDftbPlus_setShadowForces(this, isShadow)
+
+    !> Instance
+    class(TDftbPlus), intent(inout) :: this
+
+    !> Use the shadow potential expressions?
+    logical, intent(in) :: isShadow
+
+    call this%checkInit()
+
+    call setShadowForces(this%main, isShadow)
+
+  end subroutine TDftbPlus_setShadowForces
 
 
   !> Returns electrostatic potential, and optionally the gradient, at specified points

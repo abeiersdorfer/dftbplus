@@ -80,6 +80,7 @@ module dftbp_dftb_thirdorder
     procedure :: getGamma3Deriv
     procedure :: addGradientDcXlbomd
     procedure :: addStressDc
+    procedure :: addStressDcXlbomd
   end type TThirdOrder
 
 contains
@@ -963,6 +964,118 @@ contains
     st = st - stTmp / cellVol
 
   end subroutine addStressDc
+
+
+  !> Add stress component resulting from the derivative of the potential for the linearized (XLBOMD)
+  !! case: addStressDc with the charge products of addGradientDcXlbomd.
+  subroutine addStressDcXlbomd(this, neighList, species, coords, img2CentCell, cellVol, qOut, q0,&
+      & orb, st)
+
+    !> Instance
+    class(TThirdOrder), intent(inout) :: this
+
+    !> Neighbour list
+    type(TNeighbourList), intent(in) :: neighList
+
+    !> Species of each atom
+    integer, intent(in) :: species(:)
+
+    !> Coordinate of each atom
+    real(dp), intent(in) :: coords(:,:)
+
+    !> Mapping of atoms to central cell
+    integer, intent(in) :: img2CentCell(:)
+
+    !> Cell volume
+    real(dp), intent(in) :: cellVol
+
+    !> Output populations determined after the diagonalization
+    real(dp), intent(in) :: qOut(:,:,:)
+
+    !> Reference populations
+    real(dp), intent(in) :: q0(:,:,:)
+
+    !> Orbital information
+    type(TOrbitals), intent(in) :: orb
+
+    !> Stress on exit
+    real(dp), intent(inout) :: st(:,:)
+
+    real(dp), allocatable :: qOutAtom(:), qOutShell(:,:), qOutShellTmp(:,:)
+    real(dp), allocatable :: qDiffShell(:,:), qDiffAtom(:)
+    integer :: iAt1, iAt2, iAt2f, iSp1, iSp2, iSh1, iSh2, iNeigh, ii
+    real(dp) :: gammaDeriv1, gammaDeriv2, rab, tmp, prefac
+    real(dp) :: tmp3(3), stTmp(3,3), vect(3)
+    logical :: damping
+
+    allocate(qOutAtom(this%nAtoms))
+    allocate(qOutShell(this%mShells, this%nAtoms))
+    allocate(qDiffAtom(this%nAtoms))
+    allocate(qDiffShell(this%mShells, this%nAtoms))
+    if (this%shellResolved) then
+      call getSummedCharges(species, orb, qOut, q0, dQAtom=qOutAtom, dQShell=qOutShell)
+    else
+      ! First (only) component of qOutShell contains atomic charge
+      allocate(qOutShellTmp(this%mShellsReal, this%nAtoms))
+      call getSummedCharges(species, orb, qOut, q0, dQAtom=qOutAtom, dQShell=qOutShellTmp)
+      qOutShell(1,:) = sum(qOutShellTmp, dim=1)
+    end if
+
+    qDiffAtom(:) = qOutAtom - this%chargesPerAtom
+    qDiffShell(:,:) = qOutShell - this%chargesPerShell
+    stTmp(:,:) = 0.0_dp
+    do iAt1 = 1, this%nAtoms
+      iSp1 = species(iAt1)
+      do iNeigh = 1, this%nNeighMax(iAt1)
+        iAt2 = neighList%iNeighbour(iNeigh, iAt1)
+        iAt2f = img2CentCell(iAt2)
+        iSp2 = species(iAt2f)
+        if (iNeigh > this%nNeigh(iSp2, iAt1)) then
+          cycle
+        end if
+        vect(:) = coords(:,iAt1) - coords(:,iAt2)
+        if (iAt1 == iAt2f) then
+          prefac = 0.5_dp
+        else
+          prefac = 1.0_dp
+        end if
+        rab = sqrt(neighList%neighDist2(iNeigh, iAt1))
+        damping = this%damped(iSp1) .or. this%damped(iSp2)
+        tmp = 0.0_dp
+        do iSh1 = 1, this%nShells(iSp1)
+          do iSh2 = 1, this%nShells(iSp2)
+            gammaDeriv1 =&
+                & gamma3pR(this%UU(iSh1, iSp1), this%UU(iSh2, iSp2),&
+                & this%dUdQ(iSh1, iSp1), rab, damping, this%dampExp)
+            gammaDeriv2 =&
+                & gamma3pR(this%UU(iSh2, iSp2), this%UU(iSh1, iSp1),&
+                & this%dUdQ(iSh2, iSp2), rab, damping, this%dampExp)
+            tmp = tmp + gammaDeriv1&
+                & * (this%chargesPerAtom(iAt1) * this%chargesPerShell(iSh2, iAt2f)&
+                & * qOutShell(iSh1, iAt1)&
+                & + this%chargesPerAtom(iAt1) * this%chargesPerShell(iSh1, iAt1)&
+                & * qDiffShell(iSh2, iAt2f)&
+                & + this%chargesPerShell(iSh1, iAt1) * this%chargesPerShell(iSh2, iAt2f)&
+                & * qDiffAtom(iAt1))
+            tmp = tmp + gammaDeriv2&
+                & * (this%chargesPerAtom(iAt2f) * this%chargesPerShell(iSh1, iAt1)&
+                & * qOutShell(iSh2, iAt2f)&
+                & + this%chargesPerAtom(iAt2f) * this%chargesPerShell(iSh2, iAt2f)&
+                & * qDiffShell(iSh1, iAt1)&
+                & + this%chargesPerShell(iSh2, iAt2f) * this%chargesPerShell(iSh1, iAt1)&
+                & * qDiffAtom(iAt2f))
+          end do
+        end do
+        tmp3(:) = tmp / (3.0_dp * rab) * vect
+        do ii = 1, 3
+          stTmp(:, ii) = stTmp(:, ii) + prefac * tmp3(:) * vect(ii)
+        end do
+      end do
+    end do
+
+    st = st - stTmp / cellVol
+
+  end subroutine addStressDcXlbomd
 
 
 ! Private routines

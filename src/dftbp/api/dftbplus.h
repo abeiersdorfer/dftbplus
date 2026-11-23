@@ -726,6 +726,21 @@ void dftbp_set_scc_iterations(DftbPlus *instance, int maxIterations, int require
 
 
 /**
+ * Switches the extended-Lagrangian (shadow potential) energy and force expressions on or off. With
+ * them the potentials stay at the input charges n of the last SCC iteration, and energy and forces
+ * are those of the functional linearised around n, evaluated with the output charges of that
+ * iteration, so that the forces of an unconverged cycle are the exact derivative of that functional
+ * at fixed n. For drivers that propagate the charges themselves (dftbp_set_input_charges,
+ * dftbp_set_scc_iterations).
+ *
+ * \param[inout] instance Handler of the DFTB+ instance.
+ *
+ * \param[in] shadow Non-zero: shadow potential expressions; 0: standard expressions.
+ */
+void dftbp_set_shadow_forces(DftbPlus *instance, int shadow);
+
+
+/**
  * Sets external charges.
  *
  * \param[inout] instance Handler of the DFTB+ instance.

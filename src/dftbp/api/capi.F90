@@ -1141,6 +1141,25 @@ contains
   end subroutine c_DftbPlus_setSccIterations
 
 
+  !> Switch the extended-Lagrangian (shadow potential) energy and force expressions on (non-zero) or
+  !! off (0)
+  subroutine c_DftbPlus_setShadowForces(handler, shadow)&
+      & bind(C, name='dftbp_set_shadow_forces')
+
+    !> Handler for the calculation
+    type(c_DftbPlus), intent(inout) :: handler
+
+    !> Non-zero: shadow potential expressions; 0: standard expressions
+    integer(c_int), value, intent(in) :: shadow
+
+    type(TDftbPlusC), pointer :: instance
+
+    call c_f_pointer(handler%instance, instance)
+    call instance%setShadowForces(shadow /= 0_c_int)
+
+  end subroutine c_DftbPlus_setShadowForces
+
+
   !> Set external charges
   subroutine c_DftbPlus_setExternalCharges(handler, nExtCharges, chargeCoords, charges)&
       & bind(C, name='dftbp_set_external_charges')

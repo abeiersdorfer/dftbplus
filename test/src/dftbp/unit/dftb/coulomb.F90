@@ -25,6 +25,22 @@ module test_dftb_coulomb
   private
   public :: tests
 
+  !> Lattice vectors (columns) of a triclinic cell holding three point charges, and their positions
+  real(dp), parameter :: stressLatVecs(3, 3) = reshape([8.0_dp, 0.0_dp, 0.0_dp, 1.0_dp, 9.0_dp,&
+      & 0.0_dp, 0.5_dp, 1.0_dp, 10.0_dp], [3, 3])
+  real(dp), parameter :: stressCoords(3, 3) = reshape([1.0_dp, 1.0_dp, 1.0_dp, 4.0_dp, 5.0_dp,&
+      & 3.0_dp, 6.0_dp, 2.0_dp, 7.0_dp], [3, 3])
+
+  !> Input charges n and output charges q of the linearised (XLBOMD, shadow) form, both neutral
+  real(dp), parameter :: shadowInCharges(3) = [0.7_dp, -0.2_dp, -0.5_dp]
+  real(dp), parameter :: shadowOutCharges(3) = [0.9_dp, -0.3_dp, -0.6_dp]
+
+  !> Components of the stress tensor checked against the strain derivatives of the energy
+  integer, parameter :: strainComps(2, 3) = reshape([1, 1, 3, 3, 1, 2], [2, 3])
+
+  !> Tolerance of the comparison of stress tensors
+  real(dp), parameter :: stressTol = 1.0e-9_dp
+
 contains
 
 
@@ -195,6 +211,36 @@ contains
   $:END_TEST()
 
 
+  !> Stress of the linearised (XLBOMD, shadow) Ewald energy 2 E[q, n] - E[n, n] of a neutral cell
+  !! with input charges n and output charges q equals the strain derivative of that energy
+  $:TEST("shadowStressNeutralCell")
+    real(dp) :: energy, stress(3, 3)
+    integer :: iComp
+
+    call getEnergyAndStress_(stressLatVecs, stressCoords, shadowInCharges, 0.2_dp, energy, stress,&
+        & outCharges=shadowOutCharges)
+    do iComp = 1, size(strainComps, dim=2)
+      associate (ii => strainComps(1, iComp), jj => strainComps(2, iComp))
+        @:ASSERT(abs(stress(ii, jj) - getStrainDerivative_(stressLatVecs, stressCoords,&
+            & shadowInCharges, 0.2_dp, ii, jj, outCharges=shadowOutCharges)) < stressTol)
+      end associate
+    end do
+  $:END_TEST()
+
+
+  !> Linearised (shadow) energy and stress of a neutral cell are independent of the Ewald parameter
+  $:TEST("shadowStressNeutralCellAlpha")
+    real(dp) :: energy1, energy2, stress1(3, 3), stress2(3, 3)
+
+    call getEnergyAndStress_(stressLatVecs, stressCoords, shadowInCharges, 0.2_dp, energy1, stress1,&
+        & outCharges=shadowOutCharges)
+    call getEnergyAndStress_(stressLatVecs, stressCoords, shadowInCharges, 0.3_dp, energy2, stress2,&
+        & outCharges=shadowOutCharges)
+    @:ASSERT(abs(energy1 - energy2) < 1.0e-9_dp)
+    @:ASSERT(all(abs(stress1 - stress2) < stressTol))
+  $:END_TEST()
+
+
   function tests()
     type(test_list) :: tests
 
@@ -206,6 +252,115 @@ contains
     $:STOP_ON_MISSING_TEST_ITEMS()
 
   end function tests
+
+
+  !> Energy and stress tensor of point charges in a periodic cell from the Ewald sum; with
+  !! outCharges those of the linearised (XLBOMD) form around the input charges
+  subroutine getEnergyAndStress_(latVecs, coords, charges, alpha, energy, stress, outCharges)
+
+    !> Lattice vectors (columns)
+    real(dp), intent(in) :: latVecs(:,:)
+
+    !> Positions of the charges
+    real(dp), intent(in) :: coords(:,:)
+
+    !> Charges
+    real(dp), intent(in) :: charges(:)
+
+    !> Ewald parameter
+    real(dp), intent(in) :: alpha
+
+    !> Electrostatic energy
+    real(dp), intent(out) :: energy
+
+    !> Stress tensor
+    real(dp), intent(out) :: stress(:,:)
+
+    !> Output charges of the linearised form (charges are then its input charges)
+    real(dp), intent(in), optional :: outCharges(:)
+
+    type(TCoulombInput) :: input
+    type(TCoulomb) :: coulomb
+    type(TEnvironment) :: env
+    type(TNeighbourList) :: neighbourList
+    type(TOrbitals) :: orb
+    real(dp) :: invLatVecs(3, 3), recVecs(3, 3), energies(size(charges))
+    integer :: species(size(charges)), iNeighbour(0:0, size(charges)), img2CentCell(size(charges))
+    integer :: iAt
+
+    input%ewaldAlpha = alpha
+    input%tolEwald = 1.0e-12_dp
+    input%boundaryCond = boundaryCondsEnum%pbc3d
+    invLatVecs(:,:) = latVecs
+    call invert33(invLatVecs)
+    recVecs(:,:) = 2.0_dp * pi * transpose(invLatVecs)
+    species(:) = 1
+    iNeighbour(:,:) = 0
+    img2CentCell(:) = [(iAt, iAt = 1, size(charges))]
+
+    call TCoulomb_init(coulomb, input, env, size(charges))
+    call coulomb%updateLatVecs(latVecs, recVecs, abs(determinant33(latVecs)))
+    call coulomb%updateCoords(env, neighbourList, coords, species)
+    call coulomb%updateCharges(env, orb, species, charges)
+    call coulomb%updateShifts(env, orb, species, iNeighbour, img2CentCell)
+    energies(:) = 0.0_dp
+    stress(:,:) = 0.0_dp
+    if (present(outCharges)) then
+      call coulomb%addEnergy(energies, dQOut=spread(outCharges, 1, 1),&
+          & dQOutAtom=outCharges, dQOutShell=spread(outCharges, 1, 1))
+      call coulomb%addStress(env, coords, species, iNeighbour, img2CentCell, stress,&
+          & dQOutAtom=outCharges)
+    else
+      call coulomb%addEnergy(energies)
+      call coulomb%addStress(env, coords, species, iNeighbour, img2CentCell, stress)
+    end if
+    energy = sum(energies)
+
+  end subroutine getEnergyAndStress_
+
+
+  !> Component of the stress tensor as the central finite difference strain derivative of the
+  !! energy, -1/V dE/d(strain_ij)
+  function getStrainDerivative_(latVecs, coords, charges, alpha, ii, jj, outCharges) result(stress)
+
+    !> Lattice vectors (columns)
+    real(dp), intent(in) :: latVecs(:,:)
+
+    !> Positions of the charges
+    real(dp), intent(in) :: coords(:,:)
+
+    !> Charges
+    real(dp), intent(in) :: charges(:)
+
+    !> Ewald parameter
+    real(dp), intent(in) :: alpha
+
+    !> Component of the strain
+    integer, intent(in) :: ii, jj
+
+    !> Output charges of the linearised form (charges are then its input charges)
+    real(dp), intent(in), optional :: outCharges(:)
+
+    !> Component of the stress tensor
+    real(dp) :: stress
+
+    real(dp), parameter :: delta = 1.0e-5_dp
+    real(dp) :: strain(3, 3), energyPlus, energyMinus, dummyStress(3, 3)
+    integer :: kk
+
+    strain(:,:) = 0.0_dp
+    do kk = 1, 3
+      strain(kk, kk) = 1.0_dp
+    end do
+    strain(ii, jj) = strain(ii, jj) + delta
+    call getEnergyAndStress_(matmul(strain, latVecs), matmul(strain, coords), charges, alpha,&
+        & energyPlus, dummyStress, outCharges=outCharges)
+    strain(ii, jj) = strain(ii, jj) - 2.0_dp * delta
+    call getEnergyAndStress_(matmul(strain, latVecs), matmul(strain, coords), charges, alpha,&
+        & energyMinus, dummyStress, outCharges=outCharges)
+    stress = -(energyPlus - energyMinus) / (2.0_dp * delta * abs(determinant33(latVecs)))
+
+  end function getStrainDerivative_
 
 
 end module test_dftb_coulomb

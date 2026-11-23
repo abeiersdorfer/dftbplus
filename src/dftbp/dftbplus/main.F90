@@ -1730,7 +1730,10 @@ contains
           & this%img2CentCell, this%orb, this%tWriteAutotest, autotestTag, this%taggedWriter)
     end if
 
-    if (this%isXlbomd) then
+    ! The extended Lagrangian energy and force expressions can be switched on from outside (API,
+    ! setShadowForces) by a driver that propagates the charges itself; then there is no integrator
+    ! here.
+    if (this%isXlbomd .and. allocated(this%xlbomdIntegrator)) then
       call getXlbomdCharges(this%xlbomdIntegrator, this%qOutRed, this%chrgMixerReal, this%orb,&
           & this%nIneqOrb, this%iEqOrbitals, this%qInput, this%qInpRed, this%dftbU,&
           & this%iEqBlockDftbU, this%qBlockIn, this%species0, this%iEqBlockDftbuLs, this%qiBlockIn,&
@@ -1842,8 +1845,8 @@ contains
           @:PROPAGATE_ERROR(errStatus)
         else
           call getStress(env, this%scc, this%tblite, this%thirdOrd, this%isExtField,&
-              & this%nonSccDeriv, this%rhoPrim, this%ERhoPrim, this%qOutput, this%q0,&
-              & this%skHamCont, this%skOverCont, this%repulsive, this%neighbourList,&
+              & this%isXlbomd, this%nonSccDeriv, this%rhoPrim, this%ERhoPrim, this%qOutput,&
+              & this%q0, this%skHamCont, this%skOverCont, this%repulsive, this%neighbourList,&
               & this%nNeighbourSk, this%species, this%img2CentCell, this%iSparseStart,&
               & this%orb, this%potential, this%coord, this%latVec, this%invLatVec,&
               & this%cellVol, this%coord0, this%totalStress, this%totalLatDeriv,&
@@ -7564,10 +7567,10 @@ contains
 
 
   !> Calculates stress tensor and lattice derivatives.
-  subroutine getStress(env, sccCalc, tblite, thirdOrd, isExtField, nonSccDeriv, rhoPrim,&
-      & ERhoPrim, qOutput, q0, skHamCont, skOverCont, repulsive, neighbourList, nNeighbourSk,&
-      & species, img2CentCell, iSparseStart, orb, potential, coord, latVec, invLatVec,&
-      & cellVol, coord0, totalStress, totalLatDeriv, intPressure, iRhoPrim, solvation,&
+  subroutine getStress(env, sccCalc, tblite, thirdOrd, isExtField, isXlbomd, nonSccDeriv,&
+      & rhoPrim, ERhoPrim, qOutput, q0, skHamCont, skOverCont, repulsive, neighbourList,&
+      & nNeighbourSk, species, img2CentCell, iSparseStart, orb, potential, coord, latVec,&
+      & invLatVec, cellVol, coord0, totalStress, totalLatDeriv, intPressure, iRhoPrim, solvation,&
       & dispersion, halogenXCorrection, deltaDftb, tripletStress, mixedStress)
 
     !> Environment settings
@@ -7584,6 +7587,9 @@ contains
 
     !> External field
     logical, intent(in) :: isExtField
+
+    !> Whether extended Lagrangian (shadow potential) expressions are used
+    logical, intent(in) :: isXlbomd
 
     !> Method for calculating derivatives of S and H0
     type(TNonSccDiff), intent(in) :: nonSccDeriv
@@ -7691,9 +7697,20 @@ contains
             & skOverCont, coord, species, neighbourList%iNeighbour, nNeighbourSK, img2CentCell,&
             & iSparseStart, orb, potential%intBlock, cellVol)
       end if
-      call sccCalc%addStressDc(totalStress, env, species, neighbourList%iNeighbour, img2CentCell)
+      if (isXlbomd) then
+        call sccCalc%addStressDcXlbomd(totalStress, env, species, orb, neighbourList%iNeighbour,&
+            & img2CentCell, qOutput, q0)
+      else
+        call sccCalc%addStressDc(totalStress, env, species, neighbourList%iNeighbour, img2CentCell)
+      end if
       if (allocated(thirdOrd)) then
-        call thirdOrd%addStressDc(neighbourList, species, coord, img2CentCell, cellVol, totalStress)
+        if (isXlbomd) then
+          call thirdOrd%addStressDcXlbomd(neighbourList, species, coord, img2CentCell, cellVol,&
+              & qOutput, q0, orb, totalStress)
+        else
+          call thirdOrd%addStressDc(neighbourList, species, coord, img2CentCell, cellVol,&
+              & totalStress)
+        end if
       end if
     else
       if (allocated(tblite)) then

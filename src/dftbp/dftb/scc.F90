@@ -205,6 +205,9 @@ module dftbp_dftb_scc
     !> Calculate the "double counting" force term using linearized XLBOMD form
     procedure :: addForceDcXlbomd
 
+    !> Calculate the "double counting" stress term using linearized XLBOMD form
+    procedure :: addStressDcXlbomd
+
     !> Returns potential from DFTB charges
     procedure :: getInternalElStatPotential
 
@@ -1104,6 +1107,64 @@ contains
     end if
 
   end subroutine addForceDcXlbomd
+
+
+  !> Calculates the contribution of the stress tensor which is not covered in the term with the
+  !! shift vectors, for the linearized XLBOMD form.
+  !!
+  !! Note: As in addForceDcXlbomd, the charges stored in the module are the input (auxiliary)
+  !! charges and the output charges are passed in.
+  subroutine addStressDcXlbomd(this, st, env, species, orb, iNeighbour, img2CentCell, qOrbitalOut,&
+      & q0)
+
+    !> Resulting module variables
+    class(TScc), intent(in) :: this
+
+    !> Add stress tensor contribution to this
+    real(dp), intent(inout) :: st(:,:)
+
+    !> Computational environment settings
+    type(TEnvironment), intent(in) :: env
+
+    !> Atomic species
+    integer, intent(in) :: species(:)
+
+    !> Orbital information
+    type(TOrbitals), intent(in) :: orb
+
+    !> Neighbours surrounding each atom
+    integer, intent(in) :: iNeighbour(0:,:)
+
+    !> Index from image atoms to central cell
+    integer, intent(in) :: img2CentCell(:)
+
+    !> Output charges
+    real(dp), intent(in) :: qOrbitalOut(:,:,:)
+
+    !> Reference charges
+    real(dp), intent(in) :: q0(:,:,:)
+
+    real(dp), allocatable :: dQOutAtom(:), dQOutLShell(:,:)
+
+    @:ASSERT(this%tInitialised)
+    @:ASSERT(this%tPeriodic)
+    @:ASSERT(all(shape(st) == [3, 3]))
+
+    if (this%elstatType /= elstatTypes%gammaFunc) then
+      call error("XLBOMD only works with gamma-electrostatics")
+    end if
+
+    allocate(dQOutAtom(this%nAtom))
+    allocate(dQOutLShell(this%mShell, this%nAtom))
+
+    call getSummedCharges(species, orb, qOrbitalOut, q0, dQAtom=dQOutAtom, dQShell=dQOutLShell)
+
+    call this%shortGamma%addStressDcXlbomd(this%deltaQShell, dQOutLShell, this%coord, species, orb,&
+        & this%volume, iNeighbour, img2CentCell, st)
+    call this%coulomb%addStress(env, this%coord, species, iNeighbour, img2CentCell, st,&
+        & dQOutAtom=dQOutAtom)
+
+  end subroutine addStressDcXlbomd
 
 
   !> Returns potential from DFTB charges

@@ -12,7 +12,9 @@ module dftbp_dftbplus_mainapi
   use dftbp_common_accuracy, only : dp, mc
   use dftbp_common_coherence, only : checkExactCoherence, checkToleranceCoherence
   use dftbp_common_environment, only : TEnvironment
+  use dftbp_common_hamiltoniantypes, only : hamiltonianTypes
   use dftbp_common_status, only : TStatus
+  use dftbp_dftb_etemp, only : fillingTypes
   use dftbp_geometry_boundarycond, only : boundaryCondsEnum
   use dftbp_dftb_periodic, only : setNeighbourListOrig => setNeighbourList
   use dftbp_dftbplus_forcetypes, only : forceTypes
@@ -38,6 +40,7 @@ module dftbp_dftbplus_mainapi
   public :: initializeTimeProp, nrOfAtoms, nrOfKPoints, nrOfLocalKS, nrOfSpin, setElectronNumber
   public :: setExternalCharges, setExternalEfield, setExternalPotential, setGeometry
   public :: setInputCharges, setNeighbourList, setQDepExtPotProxy, setRefCharges, setSccIterations
+  public :: setShadowForces
   public :: setTdCoordsAndVelos
   public :: setTdElectricField, updateDataDependentOnSpeciesOrdering, getChargeDerivatives
 
@@ -558,6 +561,50 @@ contains
     main%isSccConvRequired = isSccConvRequired
 
   end subroutine setSccIterations
+
+
+  !> Switches the extended-Lagrangian (shadow potential) energy and force expressions on or off.
+  !!
+  !! With them, the potentials stay at the input charges n of the last SCC iteration and energy and
+  !! forces are those of the functional linearised around n, evaluated with the output charges q of
+  !! that iteration (the expressions DFTB+ uses for its own XLBOMD). The forces of an unconverged
+  !! cycle are then the exact derivative of that functional at fixed n, instead of carrying an error
+  !! of first order in q - n. Meant for a driver that propagates the charges itself
+  !! (setInputCharges, setSccIterations); DFTB+'s own XLBOMD integrator is not used.
+  subroutine setShadowForces(main, isShadow)
+
+    !> Instance of DFTB+ calculator
+    type(TDftbPlusMain), intent(inout) :: main
+
+    !> Use the shadow potential expressions?
+    logical, intent(in) :: isShadow
+
+    if (allocated(main%xlbomdIntegrator)) then
+      call error("setShadowForces: DFTB+'s own XLBOMD is active")
+    end if
+    if (isShadow) then
+      if (.not. main%tSccCalc) then
+        call error("setShadowForces: requires an SCC calculation")
+      end if
+      if (main%nSpin /= 1 .or. allocated(main%dftbU) .or. allocated(main%onSiteElements)) then
+        call error("setShadowForces: does not work for spin, DFTB+U or onsites")
+      end if
+      if (main%iDistribFn /= fillingTypes%Fermi) then
+        call error("setShadowForces: needs Fermi filling")
+      end if
+      if (main%tExtChrg .or. main%isExtField) then
+        call error("setShadowForces: external charges and fields are not supported")
+      end if
+      if (main%hamiltonianType /= hamiltonianTypes%dftb) then
+        call error("setShadowForces: only for the DFTB hamiltonian")
+      end if
+      if (allocated(main%solvation)) then
+        call error("setShadowForces: does not work with solvation models")
+      end if
+    end if
+    main%isXlbomd = isShadow
+
+  end subroutine setShadowForces
 
 
   !> Updates the number of electrons to set a net charge
