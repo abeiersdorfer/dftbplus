@@ -124,7 +124,9 @@ contains
     !> Charges for next time step.
     real(dp), intent(out) :: qNext(:)
 
-    if (this%iStep == this%iStartXl) then
+    ! Not only at the start step: a history file written before the start in a run with more
+    ! PreSteps continues the step count beyond the start of a run with fewer
+    if (this%iStep >= this%iStartXl .and. .not. this%extLagr%isTurnedOn()) then
       call this%extLagr%turnOn(this%nTransientSteps)
     end if
     call this%extLagr%getNextInput(qCurrent, qNext)
