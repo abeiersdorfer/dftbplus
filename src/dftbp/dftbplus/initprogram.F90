@@ -846,6 +846,11 @@ module dftbp_dftbplus_initprogram
     !> If initial charges/dens mtx. from external file.
     logical :: tReadChrg
 
+    !> True from reading the SCC input charges from file until the first call of setRefCharges. The
+    !! file holds orbital populations, which belong to the reference charges of the run that wrote
+    !! them, so the call that hands over these reference charges must leave the populations as read.
+    logical :: isQInputAsRead = .false.
+
     !> Whether potential shifts are read from file
     logical :: tReadShifts
 
@@ -857,6 +862,11 @@ module dftbp_dftbplus_initprogram
 
     !> Produce charges.bin
     logical :: tWriteCharges
+
+    !> Whether the number of SCC iterations was set through the API (setSccIterations). The charge
+    !! restart file is then also written by SCC cycles of a single iteration, so that a driver which
+    !! propagates the charges itself leaves a current file behind.
+    logical :: isSccIterSetByApi = .false.
 
     !> Should charges written to disc be in ascii or binary format?
     logical :: tWriteChrgAscii
@@ -4679,6 +4689,8 @@ contains
           @:PROPAGATE_ERROR(errStatus)
         end if
       end if
+
+      this%isQInputAsRead = .true.
 
     #:if WITH_TRANSPORT
       if (this%tUpload) then

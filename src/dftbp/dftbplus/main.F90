@@ -1004,8 +1004,8 @@ contains
       tWriteSccRestart = env%tGlobalLead .and. needsSccRestartWriting(this%restartFreq,&
           & iGeoStep, iSccIter, this%minSccIter, this%maxSccIter, this%geometryChanges%tMd,&
           & this%geometryChanges%isgeoopt .or. allocated(this%geoOpt),&
-          & this%geometryChanges%tDerivs, tConverged, this%tReadChrg, tStopScc) .and.&
-          & this%tWriteCharges
+          & this%geometryChanges%tDerivs, tConverged, this%tReadChrg, tStopScc,&
+          & this%isSccIterSetByApi) .and. this%tWriteCharges
     #:if WITH_SCALAPACK
       if (this%isHybridXc) then
         if (this%tRealHS .and. this%hybridXc%hybridXcAlg == hybridXcAlgo%matrixBased) then
@@ -5776,7 +5776,7 @@ contains
 
   !> Whether restart information needs to be written in the current scc loop.
   function needsSccRestartWriting(restartFreq, iGeoStep, iSccIter, minSccIter, maxSccIter, tMd,&
-      & isGeoOpt, tDerivs, tConverged, tReadChrg, tStopScc) result(tRestart)
+      & isGeoOpt, tDerivs, tConverged, tReadChrg, tStopScc, isSingleIterWritten) result(tRestart)
 
     !> Frequency of charge  write out
     integer, intent(in) :: restartFreq
@@ -5811,13 +5811,17 @@ contains
     !> Has the SCC cycle been stopped?
     logical, intent(in) :: tStopScc
 
+    !> Whether a cycle limited to a single SCC iteration writes its (input) charges as well
+    logical, intent(in) :: isSingleIterWritten
+
     !> Resulting decision as to whether to write charges to disc
     logical :: tRestart
 
     logical :: tEnoughIters, tRestartIter
 
     ! Do we need restart at all?
-    tRestart = (restartFreq > 0 .and. .not. (tMD .or. isGeoOpt .or. tDerivs) .and. maxSccIter > 1)
+    tRestart = (restartFreq > 0 .and. .not. (tMD .or. isGeoOpt .or. tDerivs)&
+        & .and. (maxSccIter > 1 .or. isSingleIterWritten))
     if (tRestart) then
 
       ! Do we have enough iterations already?

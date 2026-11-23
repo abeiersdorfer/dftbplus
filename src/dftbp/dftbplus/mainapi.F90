@@ -17,6 +17,7 @@ module dftbp_dftbplus_mainapi
   use dftbp_dftb_etemp, only : fillingTypes
   use dftbp_geometry_boundarycond, only : boundaryCondsEnum
   use dftbp_dftb_periodic, only : setNeighbourListOrig => setNeighbourList
+  use dftbp_dftb_spin, only : qm2ud
   use dftbp_dftbplus_forcetypes, only : forceTypes
   use dftbp_dftbplus_initprogram, only : initElectronNumber, initReferenceCharges, TDftbPlusMain,&
       & updateReferenceShellCharges
@@ -400,6 +401,13 @@ contains
 
 
   !> Set the reference charges for neutral atoms (shell resolved)
+  !!
+  !! The SCC input populations are shifted by the change of the reference charges, so that the net
+  !! charges the next SCC cycle starts from are unchanged. Exception: populations read from file
+  !! (ReadInitialCharges) belong to the reference charges of the run that wrote the file, while the
+  !! instance is initialised with those of the neutral atoms. The first call after reading hands
+  !! over the reference charges of the restart and leaves the populations as read; shifting them
+  !! would start the SCC with the change of the reference charges missing from every net charge.
   subroutine setRefCharges(env, main, q0)
 
     !> Computational enviroment instance
@@ -411,6 +419,8 @@ contains
     !> Reference charges (atomic orbitals, atoms, spin channels)
     real(dp), intent(in) :: q0(:,:,:)
 
+    real(dp), allocatable :: qInpUpDown(:,:,:)
+
     ! Check data is consistent across MPI processes
   #:block DEBUG_CODE
 
@@ -421,9 +431,18 @@ contains
   #:endblock DEBUG_CODE
 
     if (allocated(main%qInput)) then
-      main%qInput(:,:,:) = main%qInput + q0 - main%q0
-      call OrbitalEquiv_reduce(main%qInput, main%iEqOrbitals, main%orb,&
-          & main%qInpRed(1:main%nIneqOrb))
+      if (main%isQInputAsRead) then
+        main%isQInputAsRead = .false.
+      else
+        main%qInput(:,:,:) = main%qInput + q0 - main%q0
+        ! The reduced input charges of the mixer are in the up/down representation
+        qInpUpDown = main%qInput
+        if (main%nSpin == 2) then
+          call qm2ud(qInpUpDown)
+        end if
+        call OrbitalEquiv_reduce(qInpUpDown, main%iEqOrbitals, main%orb,&
+            & main%qInpRed(1:main%nIneqOrb))
+      end if
     end if
     main%q0(:,:,:) = q0
 
@@ -511,6 +530,10 @@ contains
     call OrbitalEquiv_reduce(main%qInput, main%iEqOrbitals, main%orb,&
         & main%qInpRed(1:main%nIneqOrb))
 
+    ! net charges set by the caller are kept by the next setRefCharges, also directly after reading
+    ! charges from file
+    main%isQInputAsRead = .false.
+
   end subroutine setInputCharges
 
 
@@ -559,6 +582,7 @@ contains
     main%maxSccIter = maxSccIter
     main%minSccIter = min(main%minSccIter, maxSccIter)
     main%isSccConvRequired = isSccConvRequired
+    main%isSccIterSetByApi = .true.
 
   end subroutine setSccIterations
 
