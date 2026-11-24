@@ -5,6 +5,9 @@
 !  See the LICENSE file for terms of usage and distribution.                                       !
 !--------------------------------------------------------------------------------------------------!
 
+#! Fypp preprocessing required as this can be compiled either as serial or MPI parallel
+#:set WITH_MPI = defined('WITH_MPI')
+
 !> Extended Lagrangian (XLBOMD) propagation of the SCC charges by DFTB+ for an MD driven through the
 !! API (Xlbomd/XlbomdFast block in the Hamiltonian of dftb_in.hsd): a velocity Verlet MD of an H2O
 !! molecule passes its step numbers with setMdStep.
@@ -21,14 +24,26 @@
 !!   geometry              a repeated step number at another geometry starts the propagation over
 !!   clear                 clearMdStep: the next step starts the propagation over
 !!   init <file>           only initialises a calculator from <file> (for expected errors)
+!!
+!! Built with MPI, the tester runs on one process: it initialises MPI and passes its communicator
+!! to each calculator it creates.
 program test_xlbomd
   use, intrinsic :: iso_fortran_env, only : int64
+#:if WITH_MPI
+  ! No explicit import list, as some mpi modules miss symbols
+  use mpi
+#:endif
   use dftbplus, only : getDftbPlusApiVersion, getDftbPlusBuild, TDftbPlus, TDftbPlus_destruct,&
       & TDftbPlus_init, TDftbPlusInput
   ! Only needed for the internal test system
   use dftbp_common_file, only : closeFile, openFile, TFileDescr
   use dftbp_io_taggedoutput, only : TTaggedWriter, TTaggedWriter_init
+#:if WITH_MPI
+  ! No enforcement of explicit externals, as some mpi modules miss symbols
+  implicit none
+#:else
   implicit none (type, external)
+#:endif
 
   integer, parameter :: dp = kind(1.0d0)
 
@@ -75,6 +90,12 @@ contains
     character(100) :: mode, fileName
     character(:), allocatable :: DftbVersion
     integer :: major, minor, patch
+  #:if WITH_MPI
+    integer :: providedThreading, ierr
+
+    ! One MPI environment for all calculators of the test, which are created one after the other
+    call mpi_init_thread(MPI_THREAD_FUNNELED, providedThreading, ierr)
+  #:endif
 
     call getDftbPlusBuild(DftbVersion)
     write(*,*)'DFTB+ build: ' // "'" // trim(DftbVersion) // "'"
@@ -107,6 +128,10 @@ contains
     case default
       error stop "Unknown mode"
     end select
+
+  #:if WITH_MPI
+    call mpi_finalize(ierr)
+  #:endif
 
   end subroutine main_
 
@@ -593,7 +618,11 @@ contains
 
     type(TDftbPlusInput) :: input
 
+  #:if WITH_MPI
+    call TDftbPlus_init(dftbp, mpiComm=MPI_COMM_WORLD)
+  #:else
     call TDftbPlus_init(dftbp)
+  #:endif
     call dftbp%getInputFromFile(fileName, input)
     call dftbp%setupCalculator(input)
 

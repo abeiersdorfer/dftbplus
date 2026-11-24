@@ -18,6 +18,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <math.h>
+#ifdef WITH_MPI
+#include <mpi.h>
+#endif
 #include "dftbplus.h"
 #include "testhelpers.h"
 
@@ -67,7 +70,7 @@ double evaluate(DftbPlus *calculator, const double *coords, long long step, doub
 }
 
 
-int main()
+int main(int argc, char *argv[])
 {
   DftbPlus calculator;
   DftbPlusInput input;
@@ -93,7 +96,12 @@ int main()
   double charges_next[NR_OF_ATOMS], energy_next, scc_error_next;
   int ii, step;
 
+#ifdef WITH_MPI
+  MPI_Init(&argc, &argv);
+  dftbp_init_mpi(&calculator, NULL, MPI_Comm_c2f(MPI_COMM_WORLD));
+#else
   dftbp_init(&calculator, NULL);
+#endif
   dftbp_get_input_from_file(&calculator, "dftb_in.hsd", &input);
   dftbp_process_input(&calculator, &input);
   dftbp_input_final(&input);
@@ -165,6 +173,9 @@ int main()
                            NULL, NULL);
 
   dftbp_final(&calculator);
+#ifdef WITH_MPI
+  MPI_Finalize();
+#endif
 
   return 0;
 }

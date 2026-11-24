@@ -756,7 +756,7 @@ void dftbp_get_scc_iterations(DftbPlus *instance, int *maxIterations, int *requi
  * \param[inout] instance Handler of the DFTB+ instance.
  *
  * \param[in] maxIterations Maximal number of SCC iterations (>= 1, not above MaxSCCIterations of
- *      the input).
+ *      the input: the charge mixer keeps that many; stops with an error otherwise).
  *
  * \param[in] requireConvergence Non-zero: an unconverged SCC cycle is an error; 0: only a warning.
  */
@@ -769,7 +769,8 @@ void dftbp_set_scc_iterations(DftbPlus *instance, int maxIterations, int require
  * are those of the functional linearised around n, evaluated with the output charges of that
  * iteration, so that the forces of an unconverged cycle are the exact derivative of that functional
  * at fixed n. For drivers that propagate the charges themselves (dftbp_set_input_charges,
- * dftbp_set_scc_iterations).
+ * dftbp_set_scc_iterations). Stops with an error for the settings that Xlbomd/XlbomdFast are
+ * refused for at the initialisation.
  *
  * \param[inout] instance Handler of the DFTB+ instance.
  *
@@ -782,8 +783,10 @@ void dftbp_set_shadow_forces(DftbPlus *instance, int shadow);
  * Switches the evaluation of the stress tensor with every geometry off or back on. A periodic
  * calculation with forces evaluates the stress with every geometry; a driver that needs it for some
  * geometries only can switch it off for the others (energy and forces are not affected). Switching
- * on restores the setting of the initialisation. While the stress is off, dftbp_get_stress_tensor()
- * evaluates the geometry a second time.
+ * on restores the setting of the initialisation. dftbp_get_stress_tensor() after a geometry
+ * evaluated without the stress evaluates it a second time; it stops with an error instead while
+ * DFTB+ propagates the SCC charges (Xlbomd/XlbomdFast in the Hamiltonian), as a second evaluation
+ * would not repeat the MD step. Switch the stress on before such a geometry is evaluated.
  *
  * \param[inout] instance Handler of the DFTB+ instance.
  *

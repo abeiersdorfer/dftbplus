@@ -10,18 +10,16 @@
 !> Main module for the DFTB+ API
 module dftbp_dftbplus_mainapi
   use, intrinsic :: iso_fortran_env, only : int64
-  use dftbp_common_accuracy, only : dp, mc
+  use dftbp_common_accuracy, only : dp, lc, mc
   use dftbp_common_coherence, only : checkExactCoherence, checkToleranceCoherence
   use dftbp_common_environment, only : TEnvironment
-  use dftbp_common_hamiltoniantypes, only : hamiltonianTypes
   use dftbp_common_status, only : TStatus
-  use dftbp_dftb_etemp, only : fillingTypes
   use dftbp_geometry_boundarycond, only : boundaryCondsEnum
   use dftbp_dftb_periodic, only : setNeighbourListOrig => setNeighbourList
   use dftbp_dftb_spin, only : qm2ud
   use dftbp_dftbplus_forcetypes, only : forceTypes
-  use dftbp_dftbplus_initprogram, only : initElectronNumber, initReferenceCharges, TDftbPlusMain,&
-      & updateReferenceShellCharges
+  use dftbp_dftbplus_initprogram, only : getMinSccIters, initElectronNumber, initReferenceCharges,&
+      & TDftbPlusMain, updateReferenceShellCharges
   use dftbp_dftbplus_main, only : processPerturbations, processGeometry
   use dftbp_dftb_orbitalequiv, only : OrbitalEquiv_reduce
   use dftbp_dftbplus_qdepextpotproxy, only : TQDepExtPotProxy
@@ -222,6 +220,9 @@ contains
 
 
   !> Get stress tensor for unit cell
+  !!
+  !! A geometry that was evaluated without the stress (switched off with setStressEvaluation, or
+  !! not requested at the initialisation) is evaluated a second time.
   subroutine getStressTensor(env, main, stress)
 
     !> Instance of computational environment
@@ -242,7 +243,16 @@ contains
       ! check for excited state periodic ?
     end if
 
-    if (.not. main%tStress) then
+    if (.not. (main%tCoordsChanged .or. main%tLatticeChanged .or. main%isStressOfGeometry)) then
+      if (isXlbomdPropagated(main)) then
+        call error("getStressTensor: the stress of this geometry was not evaluated, and evaluating&
+            & it again would not repeat the MD step (SCC charges propagated by DFTB+); switch the&
+            & stress on with setStressEvaluation before the geometry is evaluated")
+      end if
+      main%tCoordsChanged = .true.
+    end if
+
+    if (.not. main%tStress .and. (main%tCoordsChanged .or. main%tLatticeChanged)) then
       call genericGradientInit(env, main, oldSettings)
       main%tLatticeChanged = .true.
       main%tStress = .true.
@@ -687,8 +697,8 @@ contains
   !!
   !! Meant for predictor-corrector MD drivers that run a fixed, small number of SCC iterations per
   !! step from extrapolated charges (setInputCharges). Energies and forces of an unconverged cycle
-  !! are evaluated with the output charges of its last iteration. The value must not exceed
-  !! MaxSCCIterations of the input (mixer memory).
+  !! are evaluated with the output charges of its last iteration. Refused above MaxSCCIterations of
+  !! the input (the charge mixer keeps that many iterations).
   subroutine setSccIterations(main, maxSccIter, isSccConvRequired)
 
     !> Instance of DFTB+ calculator
@@ -700,18 +710,26 @@ contains
     !> Is SCC convergence required?
     logical, intent(in) :: isSccConvRequired
 
+    character(lc) :: msg
+
     if (.not. main%tSccCalc) then
       call error("setSccIterations: requires an SCC calculation")
     end if
     if (maxSccIter < 1) then
       call error("setSccIterations: at least one SCC iteration is needed")
     end if
+    if (maxSccIter > main%maxSccIterInput) then
+      write(msg, "(A,I0,A)") "setSccIterations: at most MaxSCCIterations of the input (",&
+          & main%maxSccIterInput, ") SCC iterations, the charge mixer keeps that many"
+      call error(trim(msg))
+    end if
     if (isXlbomdPropagated(main)) then
       call error("setSccIterations: the SCC iterations are set by the extended Lagrangian&
           & propagation of the input (Xlbomd/XlbomdFast in the Hamiltonian)")
     end if
     main%maxSccIter = maxSccIter
-    main%minSccIter = min(main%minSccIter, maxSccIter)
+    main%minSccIter = min(getMinSccIters(main%tSccCalc, allocated(main%dftbU), main%nSpin),&
+        & maxSccIter)
     main%isSccConvRequired = isSccConvRequired
     main%isSccIterSetByApi = .true.
 
@@ -725,7 +743,8 @@ contains
   !! that iteration (the expressions DFTB+ uses for its own XLBOMD). The forces of an unconverged
   !! cycle are then the exact derivative of that functional at fixed n, instead of carrying an error
   !! of first order in q - n. Meant for a driver that propagates the charges itself
-  !! (setInputCharges, setSccIterations); DFTB+'s own XLBOMD integrator is not used.
+  !! (setInputCharges, setSccIterations); DFTB+'s own XLBOMD integrator is not used. Refused for the
+  !! settings XLBOMD is refused for at the initialisation.
   subroutine setShadowForces(main, isShadow)
 
     !> Instance of DFTB+ calculator
@@ -741,21 +760,7 @@ contains
       if (.not. main%tSccCalc) then
         call error("setShadowForces: requires an SCC calculation")
       end if
-      if (main%nSpin /= 1 .or. allocated(main%dftbU) .or. allocated(main%onSiteElements)) then
-        call error("setShadowForces: does not work for spin, DFTB+U or onsites")
-      end if
-      if (main%iDistribFn /= fillingTypes%Fermi) then
-        call error("setShadowForces: needs Fermi filling")
-      end if
-      if (main%tExtChrg .or. main%isExtField) then
-        call error("setShadowForces: external charges and fields are not supported")
-      end if
-      if (main%hamiltonianType /= hamiltonianTypes%dftb) then
-        call error("setShadowForces: only for the DFTB hamiltonian")
-      end if
-      if (allocated(main%solvation)) then
-        call error("setShadowForces: does not work with solvation models")
-      end if
+      call main%ensureXlbomdReqs("setShadowForces: ")
     end if
     main%isXlbomd = isShadow
 
@@ -767,8 +772,10 @@ contains
   !! A periodic calculation with forces evaluates the stress with every geometry. A driver that
   !! needs it for some geometries only (or never) can switch it off for the others; energy and
   !! forces are not affected. Switching on restores the setting of the initialisation, i.e. it has
-  !! no effect if the stress was not evaluated then. While the stress is off, getStressTensor
-  !! evaluates the geometry a second time, as for an instance initialised without stress.
+  !! no effect if the stress was not evaluated then. getStressTensor after a geometry evaluated
+  !! without the stress evaluates it a second time, as for an instance initialised without stress;
+  !! while DFTB+ propagates the SCC charges (Xlbomd/XlbomdFast in the Hamiltonian) it stops with an
+  !! error instead, as a second evaluation would not repeat the MD step.
   subroutine setStressEvaluation(main, isEvaluated)
 
     !> Instance of DFTB+ calculator
@@ -994,6 +1001,8 @@ contains
     type(TQDepExtPotProxy), intent(in) :: extPotProxy
 
     main%qDepExtPot = extPotProxy
+    ! the stress of the geometry evaluated last is without this potential
+    main%isStressOfGeometry = .false.
 
   end subroutine setQDepExtPotProxy
 
@@ -1250,6 +1259,7 @@ contains
     if (errStatus%hasError()) then
       call error(errStatus%message)
     end if
+    main%isStressOfGeometry = .false.
 
   end subroutine updateDataDependentOnSpeciesOrdering
 
@@ -1726,6 +1736,9 @@ contains
       end if
       main%tLatticeChanged = .false.
       main%tCoordsChanged = .false.
+      main%isStressOfGeometry = main%tStress
+      ! the SCC input charges are no longer the populations read from file
+      main%isQInputAsRead = .false.
     end if
 
   end subroutine recalcGeometry

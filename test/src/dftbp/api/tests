@@ -31,15 +31,20 @@ intcharges          #? not WITH_MPI
 refshellcharges     #? not WITH_MPI or MPI_PROCS == 1
 refshellcharges_equalu #? not WITH_MPI or MPI_PROCS == 1
 refshellcharges_atomres #? not WITH_MPI or MPI_PROCS == 1
-xlbomd_steps        #? not WITH_MPI
-xlbomd_refusals     #? not WITH_MPI
-xlbomd_history      #? not WITH_MPI
-xlbomd_refcharges   #? not WITH_MPI
-xlbomd_presteps     #? not WITH_MPI
-xlbomd_forces       #? not WITH_MPI
-xlbomd_geometry     #? not WITH_MPI
-xlbomd_clear        #? not WITH_MPI
-xlbomdc             #? not WITH_MPI and defined('WITH_C_EXECUTABLES')
+xlbomd_steps        #? not WITH_MPI or MPI_PROCS == 1
+xlbomd_refusals     #? not WITH_MPI or MPI_PROCS == 1
+xlbomd_history      #? not WITH_MPI or MPI_PROCS == 1
+xlbomd_refcharges   #? not WITH_MPI or MPI_PROCS == 1
+xlbomd_presteps     #? not WITH_MPI or MPI_PROCS == 1
+xlbomd_forces       #? not WITH_MPI or MPI_PROCS == 1
+xlbomd_geometry     #? not WITH_MPI or MPI_PROCS == 1
+xlbomd_clear        #? not WITH_MPI or MPI_PROCS == 1
+xlbomdc             #? (not WITH_MPI or MPI_PROCS == 1) and defined('WITH_C_EXECUTABLES')
+runsettings_stress  #? not WITH_MPI or MPI_PROCS == 1
+runsettings_stress_xl #? not WITH_MPI or MPI_PROCS == 1
+runsettings_scc     #? not WITH_MPI or MPI_PROCS == 1
+runsettings_shadow  #? not WITH_MPI or MPI_PROCS == 1
+runsettingsc        #? (not WITH_MPI or MPI_PROCS == 1) and defined('WITH_C_EXECUTABLES')
 mpi_intcharges_c    #? WITH_MPI and (MPI_PROCS % 2 == 0) and MPI_PROCS <= 4 and defined('WITH_C_EXECUTABLES')
 simple_cpp          #? WITH_CXX and not WITH_MPI
 deriv_responses/1   #? not WITH_MPI

@@ -35,6 +35,10 @@ if(WITH_C_EXECUTABLES)
   target_link_libraries(test_xlbomdc dftbplus)
   set_target_properties(test_xlbomdc PROPERTIES LINKER_LANGUAGE C)
 
+  add_executable(test_runsettingsc test_runsettingsc.c $<TARGET_OBJECTS:test_api_utils>)
+  target_link_libraries(test_runsettingsc dftbplus)
+  set_target_properties(test_runsettingsc PROPERTIES LINKER_LANGUAGE C)
+
   if (WITH_CXX)
     add_executable(test_fileinitcpp test_fileinitcpp.cpp $<TARGET_OBJECTS:test_api_utils>)
     target_link_libraries(test_fileinitcpp dftbplus)
@@ -55,6 +59,12 @@ if(WITH_C_EXECUTABLES)
     add_executable(test_mpiexpdmhsz test_mpiexpdmhsz.c $<TARGET_OBJECTS:test_api_utils>)
     target_link_libraries(test_mpiexpdmhsz dftbplus MPI::MPI_C Scalapack::Scalapack LAPACK::LAPACK)
     set_target_properties(test_mpiexpdmhsz PROPERTIES LINKER_LANGUAGE C)
+
+    # Testers built with and without MPI: with MPI they initialise it and pass its communicator
+    foreach(tester IN ITEMS test_runsettingsc test_xlbomdc)
+      target_compile_definitions(${tester} PRIVATE WITH_MPI)
+      target_link_libraries(${tester} MPI::MPI_C)
+    endforeach()
 
   else()
 
@@ -87,9 +97,6 @@ target_link_libraries(test_intcharges dftbplus)
 add_executable(test_refshellcharges test_refshellcharges.f90 $<TARGET_OBJECTS:test_api_utils>)
 target_link_libraries(test_refshellcharges dftbplus)
 
-add_executable(test_xlbomd test_xlbomd.f90 $<TARGET_OBJECTS:test_api_utils>)
-target_link_libraries(test_xlbomd dftbplus)
-
 add_executable(test_qdepextpot test_qdepextpot.f90 $<TARGET_OBJECTS:test_api_utils>)
 target_link_libraries(test_qdepextpot dftbplus)
 
@@ -115,6 +122,18 @@ dftbp_preprocess("${FYPP}" "${fypp_flags}" "F90" "f90" "test_setspeciesanddepend
 add_executable(test_setspeciesanddependents test_setspeciesanddependents.f90
   $<TARGET_OBJECTS:test_api_utils>)
 target_link_libraries(test_setspeciesanddependents PRIVATE dftbplus)
+
+# Testers built with and without MPI: with MPI they run on one process, initialise MPI and pass its
+# communicator to each calculator they create
+foreach(tester IN ITEMS test_runsettings test_xlbomd)
+  dftbp_preprocess("${FYPP}" "${fypp_flags}" "F90" "f90" "${tester}.F90" tester-f90)
+  add_executable(${tester} ${tester-f90} $<TARGET_OBJECTS:test_api_utils>)
+  target_link_libraries(${tester} PRIVATE dftbplus)
+  if(WITH_MPI)
+    target_include_directories(${tester} PRIVATE ${MPI_Fortran_MODULE_DIR})
+    target_link_libraries(${tester} PRIVATE ${MPI_Fortran_LIBRARIES})
+  endif()
+endforeach()
 
 if(WITH_MPI)
   target_include_directories(test_setspeciesanddependents PRIVATE ${MPI_Fortran_MODULE_DIR})

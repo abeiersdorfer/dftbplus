@@ -160,6 +160,7 @@ module dftbp_dftbplus_initprogram
   private
   public :: TDangerousChange, TDftbPlusMain, TNegfInt
   public :: initReferenceCharges, updateReferenceShellCharges, initElectronNumber
+  public :: getMinSccIters
 #:if WITH_TRANSPORT
   public :: overrideContactCharges
 #:endif
@@ -404,6 +405,10 @@ module dftbp_dftbplus_initprogram
 
     !> Maximal number of SCC iterations
     integer :: maxSccIter
+
+    !> Maximal number of SCC iterations of the input (the charge mixer keeps that many; upper bound
+    !! for setSccIterations of the API)
+    integer :: maxSccIterInput
 
     !> Minimal number of SCC iterations
     integer :: minSccIter
@@ -850,9 +855,10 @@ module dftbp_dftbplus_initprogram
     !> If initial charges/dens mtx. from external file.
     logical :: tReadChrg
 
-    !> True from reading the SCC input charges from file until the first call of setRefCharges. The
-    !! file holds orbital populations, which belong to the reference charges of the run that wrote
-    !! them, so the call that hands over these reference charges must leave the populations as read.
+    !> True from reading the SCC input charges from file until the first evaluation of a geometry or
+    !! the first call of setRefCharges or setInputCharges. The file holds orbital populations, which
+    !! belong to the reference charges of the run that wrote them, so the call that hands over these
+    !! reference charges must leave the populations as read.
     logical :: isQInputAsRead = .false.
 
     !> Whether potential shifts are read from file
@@ -869,7 +875,8 @@ module dftbp_dftbplus_initprogram
 
     !> Whether the number of SCC iterations was set through the API (setSccIterations). The charge
     !! restart file is then also written by SCC cycles of a single iteration, so that a driver which
-    !! propagates the charges itself leaves a current file behind.
+    !! propagates the charges itself leaves a current file behind. Stays set when the driver
+    !! restores the number of the input: it only matters for cycles of a single iteration.
     logical :: isSccIterSetByApi = .false.
 
     !> Should charges written to disc be in ascii or binary format?
@@ -933,8 +940,19 @@ module dftbp_dftbplus_initprogram
     !! through the API)
     logical :: isStressAvailable = .false.
 
+    !> Whether the stress was evaluated with the last geometry evaluated through the API
+    logical :: isStressOfGeometry = .false.
+
     !> Should XLBOMD be used in MD
     logical :: isXlbomd
+
+    !> Whether the short range gamma carries the H5 correction (not covered by the XLBOMD energy and
+    !! force expressions)
+    logical :: isH5Corrected = .false.
+
+    !> Whether the SCC carries the dipole correction (not covered by the XLBOMD energy, force and
+    !! stress expressions)
+    logical :: isDipoleCorrected = .false.
 
     !> XLBOMD related parameters
     type(TXLBOMD), allocatable :: xlbomdIntegrator
@@ -1254,6 +1272,7 @@ module dftbp_dftbplus_initprogram
     procedure :: allocateDenseMatrices
     procedure :: getDenseDescCommon
     procedure :: ensureConstrainedDftbReqs
+    procedure :: ensureXlbomdReqs
     procedure :: initPlumed
 
   end type TDftbPlusMain
@@ -1679,6 +1698,7 @@ contains
     if (this%maxSccIter < 1) then
       call error("SCC iterations must be larger than 0")
     end if
+    this%maxSccIterInput = this%maxSccIter
     if (this%tSccCalc) then
       if (this%isElecDyn) then
         if (input%ctrl%elecDynInp%tReadRestart .and. .not.input%ctrl%elecDynInp%tPopulations) then
@@ -1846,6 +1866,7 @@ contains
             & this%boundaryCond%iBoundaryCondition, coulombInput)
       end if
 
+      this%isDipoleCorrected = allocated(input%ctrl%dipoleCorrInput)
       if (allocated(input%ctrl%dipoleCorrInput)) then
         call ensureCorrREquirements(input%ctrl%dipoleCorrInput, errStatus, this%latVec, this%nrChrg)
         if (errStatus%hasError()) call error(errStatus%message)
@@ -2883,6 +2904,7 @@ contains
     call this%initPlumed(env, input%ctrl%tPlumed, this%geometryChanges%tMd, this%plumedCalc)
 
     ! Check for extended Born-Oppenheimer MD
+    this%isH5Corrected = allocated(input%ctrl%h5Input)
     if (this%isXlbomd) then
       if (input%ctrl%xlbomd%isDriverExternal) then
         ! MD driven through the API: thermostats and barostats belong to the external driver.
@@ -2901,28 +2923,7 @@ contains
           & forceTypes%dynamicTFinite) then
         call error("Force evaluation method incompatible with XLBOMD")
       end if
-      if (this%nSpin /= 1 .or. allocated(this%dftbU) .or. allocated(this%onSiteElements)) then
-        call error("XLBOMD does not work for spin, DFTB+U or onsites yet")
-      elseif (this%iDistribFn /= fillingTypes%Fermi) then
-        call error("Choice of filling function incompatible with XLBOMD")
-      end if
-      if (this%tExtChrg .or. this%isExtField) then
-        call error("External fields currently disabled for XLBOMD calculations")
-      end if
-      if (this%hamiltonianType /= hamiltonianTypes%dftb) then
-        call error("XLBOMD calculations currently only supported for the DFTB hamiltonian")
-      end if
-      if (allocated(this%solvation)) then
-        call error("XLBOMD does not work with solvation models yet!")
-      end if
-      if (allocated(this%reks) .or. this%tNegf .or. allocated(this%mdftb) .or. this%tPoisson&
-          & .or. this%deltaDftb%isNonAufbau) then
-        call error("XLBOMD does not work with REKS, transport, multipole expansions, the Poisson&
-            & solver or non-Aufbau fillings")
-      end if
-      if (allocated(input%ctrl%h5Input)) then
-        call error("XLBOMD does not work with the H5 correction yet")
-      end if
+      call this%ensureXlbomdReqs("")
       allocate(this%xlbomdIntegrator)
       call Xlbomd_init(this%xlbomdIntegrator, env, input%ctrl%xlbomd, this%nIneqOrb)
     end if
@@ -6228,6 +6229,52 @@ contains
     end if
 
   end subroutine ensureConstrainedDftbReqs
+
+
+  !> Stop if any setting is found that the extended Lagrangian (XLBOMD, shadow potential) energy
+  !! and force expressions do not cover. For XLBOMD at the initialisation and for setShadowForces of
+  !! the API.
+  subroutine ensureXlbomdReqs(this, prefix)
+
+    !> Instance
+    class(TDftbPlusMain), intent(in) :: this
+
+    !> Start of the error messages
+    character(*), intent(in) :: prefix
+
+    if (this%nSpin /= 1 .or. allocated(this%dftbU) .or. allocated(this%onSiteElements)) then
+      call error(prefix // "XLBOMD does not work for spin, DFTB+U or onsites yet")
+    elseif (this%iDistribFn /= fillingTypes%Fermi) then
+      call error(prefix // "Choice of filling function incompatible with XLBOMD")
+    end if
+    if (this%tExtChrg .or. this%isExtField) then
+      call error(prefix // "External fields currently disabled for XLBOMD calculations")
+    end if
+    if (this%hamiltonianType /= hamiltonianTypes%dftb) then
+      call error(prefix // "XLBOMD calculations currently only supported for the DFTB hamiltonian")
+    end if
+    if (allocated(this%solvation)) then
+      call error(prefix // "XLBOMD does not work with solvation models yet!")
+    end if
+    if (allocated(this%reks) .or. this%tNegf .or. allocated(this%mdftb) .or. this%tPoisson&
+        & .or. this%deltaDftb%isNonAufbau) then
+      call error(prefix // "XLBOMD does not work with REKS, transport, multipole expansions, the&
+          & Poisson solver or non-Aufbau fillings")
+    end if
+    if (this%isH5Corrected) then
+      call error(prefix // "XLBOMD does not work with the H5 correction yet")
+    end if
+    if (this%isDipoleCorrected) then
+      call error(prefix // "XLBOMD does not work with the dipole correction yet")
+    end if
+    if (allocated(this%elecConstraint)) then
+      call error(prefix // "Electronically constrained calculations do not yet support XLBOMD.")
+    end if
+    if (this%isHybridXc) then
+      call error(prefix // "Hybrid calculations not currently implemented for XLBOMD.")
+    end if
+
+  end subroutine ensureXlbomdReqs
 
 
   !> Stop if any setting incompatible with using hybrid xc-functionals are found.

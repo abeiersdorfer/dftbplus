@@ -1,0 +1,56 @@
+# H2O in a periodic cell with the dipole correction
+Geometry = GenFormat {
+  3  S
+  O H
+  1 1  0.00000000  0.00000000  -1.00000000
+  2 2  0.00000000  0.78306400   0.00000000
+  3 2  0.00000000 -0.78306400   0.00000000
+  0.0 0.0 0.0
+  40.0 0.0 0.0
+  0.0 40.0 0.0
+  0.0 0.0 40.0
+}
+
+Driver = {}
+
+Hamiltonian = DFTB {
+  SCC = Yes
+  SCCTolerance = 1.0e-10
+  MaxSCCIterations = 1000
+  ShellResolvedSCC = No
+  MaxAngularMomentum = {
+    O = "p"
+    H = "s"
+  }
+  Filling = Fermi {
+    Temperature [Kelvin] = 0.0
+  }
+  SlaterKosterFiles = Type2FileNames {
+    Prefix = "slakos/origin/mio-1-1/"
+    Separator = "-"
+    Suffix  = ".skf"
+  }
+  KPointsAndWeights {
+    0.0  0.0  0.0  1.0
+  }
+  # Not covered by the extended Lagrangian (shadow potential) expressions
+  DipoleCorrection {
+    DipoleLayerPos [AA] = 18.5
+  }
+}
+
+Options = {
+  WriteAutotestTag = No
+}
+
+Analysis = {
+  PrintForces = Yes
+}
+
+ParserOptions = {
+  ParserVersion = 15
+}
+
+Parallel {
+  UseOmpThreads = Yes
+}
