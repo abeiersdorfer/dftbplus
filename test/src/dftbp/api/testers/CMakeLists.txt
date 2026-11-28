@@ -79,6 +79,9 @@ endif()
 add_executable(test_treeinit test_treeinit.f90 $<TARGET_OBJECTS:test_api_utils>)
 target_link_libraries(test_treeinit dftbplus)
 
+add_executable(test_dipolecorr test_dipolecorr.f90)
+target_link_libraries(test_dipolecorr dftbplus)
+
 add_executable(test_dipolecorr_stress test_dipolecorr_stress.f90 $<TARGET_OBJECTS:test_api_utils>)
 target_link_libraries(test_dipolecorr_stress dftbplus)
 

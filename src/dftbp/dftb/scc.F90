@@ -284,6 +284,12 @@ contains
 
     this%tPeriodic = (input%boundaryCond == boundaryCondsEnum%pbc3d)
 
+    ! Dipole correction before the external charges: setExternalCharges refuses them with it
+    if (allocated(input%dipoleCorrInput)) then
+      allocate(this%dipoleCorr)
+      call TDipoleCorr_init(this%dipoleCorr, input%dipoleCorrInput)
+    end if
+
     ! Initialise external charges
     if (allocated(input%extCharges)) then
       if (.not. allocated(this%coulomb)) then
@@ -309,11 +315,6 @@ contains
     allocate(this%deltaQ(this%mOrb, this%nAtom))
     allocate(this%deltaQShell(this%mShell, this%nAtom))
     allocate(this%deltaQAtom(this%nAtom))
-
-    if (allocated(input%dipoleCorrInput)) then
-      allocate(this%dipoleCorr)
-      call TDipoleCorr_init(this%dipoleCorr, input%dipoleCorrInput)
-    end if
 
     this%tInitialised = .true.
 
@@ -549,6 +550,10 @@ contains
 
     !> Spatial extension of external charge distribution
     real(dp), intent(in), optional :: blurWidths(:)
+
+    if (allocated(this%dipoleCorr)) then
+      call error("Dipole correction not applicable with external point charges")
+    end if
 
     if ( allocated(this%extCharges) ) then
        if ( this%extCharges%getNumCharges() /= size(chargeQs) ) then
@@ -810,6 +815,10 @@ contains
         & + sum(this%shiftPerL * (2.0_dp * dQOutShell - this%deltaQShell), dim=1))
     if (this%elstatType == elstatTypes%gammaFunc) then
       call this%coulomb%addEnergy(eScc, dQOut, dQOutAtom, dQOutShell)
+    end if
+
+    if (allocated(this%dipoleCorr)) then
+      call this%dipoleCorr%addEnergyPerAtomXlbomd(this%deltaQAtom, dQOutAtom, eScc)
     end if
 
     if (allocated(this%extCharges)) then
@@ -1105,6 +1114,10 @@ contains
     call this%coulomb%addGradients(env, this%coord, species, iNeighbour, img2CentCell, force,&
         & dQOut, dQOutAtom, dQOutLShell)
 
+    if (allocated(this%dipoleCorr)) then
+      call this%dipoleCorr%addForceDcXlbomd(force, this%deltaQAtom, dQOutAtom)
+    end if
+
     if (allocated(this%extCharges)) then
       call error("XLBOMD with external charges does not work yet!")
     end if
@@ -1166,6 +1179,9 @@ contains
         & this%volume, iNeighbour, img2CentCell, st)
     call this%coulomb%addStress(env, this%coord, species, iNeighbour, img2CentCell, st,&
         & dQOutAtom=dQOutAtom)
+    if (allocated(this%dipoleCorr)) then
+      call this%dipoleCorr%addStressDcXlbomd(st, dQOutAtom)
+    end if
 
   end subroutine addStressDcXlbomd
 
@@ -1218,6 +1234,9 @@ contains
       gradients(:,:) = 0.0_dp
       call this%coulomb%getPotentialGradient(env, locations, this%coord, this%deltaQAtom,&
           & gradients) ! not implemented yet: , epsSoften=epsSoften)
+      if (allocated(this%dipoleCorr)) then
+        call this%dipoleCorr%addPotentialGradient(gradients)
+      end if
     end if
 
   end subroutine getInternalElStatPotential

@@ -1762,7 +1762,7 @@ contains
 
     call readCustomisedHubbards(node, geom, slako%orb, ctrl%tShellResolved, ctrl%hubbU)
 
-    call readDipoleCorrection_(node, geom, ctrl%dipoleCorrInput)
+    call readDipoleCorrection_(node, geom, ctrl%tSCC, ctrl%dipoleCorrInput)
 
   end subroutine readDFTBHam
 
@@ -6181,13 +6181,16 @@ contains
 
 
   !> Data for the dipole correction of Freysoldt et al. doi: 10.1103/PhysRevB.102.045403
-  subroutine readDipoleCorrection_(root, geom, input)
+  subroutine readDipoleCorrection_(root, geom, isScc, input)
 
     !> Input data to parse
     type(fnode), pointer, intent(in) :: root
 
     !> Atomic geometry of the system
     type(TGeometry), intent(in) :: geom
+
+    !> Whether the calculation is self-consistent
+    logical, intent(in) :: isScc
 
     !> Data structure for the correction input settings
     type(TDipoleCorrInput), allocatable, intent(out) :: input
@@ -6202,6 +6205,9 @@ contains
     if (.not. associated(node)) return
     if (.not. geom%tPeriodic) then
       call detailedError(node, "Dipole correction can only be applied to periodic systems")
+    end if
+    if (.not. isScc) then
+      call detailedError(node, "Dipole correction needs an SCC calculation")
     end if
     ! z-components of the lattice vectors
     zProj(:) = abs(geom%latVecs(3, :))

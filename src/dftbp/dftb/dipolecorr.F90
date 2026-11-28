@@ -51,9 +51,13 @@ module dftbp_dftb_dipolecorr
     procedure :: updateCharges => TDipoleCorr_updateCharges
     procedure :: getShiftPerAtom => TDipoleCorr_getShiftPerAtom
     procedure :: getPotential => TDipoleCorr_getPotential
+    procedure :: addPotentialGradient => TDipoleCorr_addPotentialGradient
     procedure :: addEnergyPerAtom => TDipoleCorr_addEnergyPerAtom
     procedure :: addForceDc => TDipoleCorr_addForceDc
     procedure :: addStressDc => TDipoleCorr_addStressDc
+    procedure :: addEnergyPerAtomXlbomd => TDipoleCorr_addEnergyPerAtomXlbomd
+    procedure :: addForceDcXlbomd => TDipoleCorr_addForceDcXlbomd
+    procedure :: addStressDcXlbomd => TDipoleCorr_addStressDcXlbomd
   end type TDipoleCorr
 
 contains
@@ -211,6 +215,22 @@ contains
   end subroutine TDipoleCorr_getPotential
 
 
+  !> Adds the gradient of the potential of the correction at arbitrary points: constant along the
+  !! normal direction (apart from the jump at the correction layer)
+  subroutine TDipoleCorr_addPotentialGradient(this, gradients)
+
+    !> Instance
+    class(TDipoleCorr), intent(in) :: this
+
+    !> Gradient of the potential at each point
+    real(dp), intent(inout) :: gradients(:,:)
+
+    gradients(this%iNormalComp, :) = gradients(this%iNormalComp, :)&
+        & + 4.0_dp * pi / this%cellVol_ * this%dipoleZ_
+
+  end subroutine TDipoleCorr_addPotentialGradient
+
+
   !> Adds energy contributions to each atom from the correction
   subroutine TDipoleCorr_addEnergyPerAtom(this, deltaQAtom, energyPerAtom)
 
@@ -248,13 +268,8 @@ contains
   end subroutine TDipoleCorr_addForceDc
 
 
-  !> Adds stress contributions from the correction
-  !!
-  !! At fixed charges the energy of the correction, E = 2 pi D^2 / V, depends on the cell through
-  !! the dipole moment D along the normal direction and the volume V. A strain e along the normal
-  !! direction scales both, D and V, by (1 + e), giving dE/de = E, a strain along a direction in the
-  !! plane of the slab scales only V, giving dE/de = -E (shear strains within the plane change
-  !! neither). The stress is -1/V dE/de.
+  !> Adds stress contributions from the correction: of the energy E = 2 pi D^2 / V at fixed
+  !! charges (see addEnergyStress_)
   subroutine TDipoleCorr_addStressDc(this, st)
 
     !> Instance
@@ -263,19 +278,83 @@ contains
     !> Stress tensor
     real(dp), intent(inout) :: st(:,:)
 
-    real(dp) :: energyPerVol
-    integer :: ii
-
-    energyPerVol = 2.0_dp * pi * this%dipoleZ_**2 / this%cellVol_**2
-    do ii = 1, 3
-      if (ii == this%iNormalComp) then
-        st(ii, ii) = st(ii, ii) - energyPerVol
-      else
-        st(ii, ii) = st(ii, ii) + energyPerVol
-      end if
-    end do
+    call addEnergyStress_(st, this%iNormalComp, 2.0_dp * pi * this%dipoleZ_**2 / this%cellVol_,&
+        & this%cellVol_)
 
   end subroutine TDipoleCorr_addStressDc
+
+
+  !> Energy of the functional linearised around the input charges n (extended Lagrangian / shadow
+  !! potential): 1/2 sum_A (2 q_A - n_A) V_A[n], with q the output charges. The stored dipole is
+  !! that of the input charges (updateCharges is called with n in this mode). Reduces to
+  !! addEnergyPerAtom for q = n.
+  subroutine TDipoleCorr_addEnergyPerAtomXlbomd(this, dQInAtom, dQOutAtom, energyPerAtom)
+
+    !> Instance
+    class(TDipoleCorr), intent(in) :: this
+
+    !> Net input charge of each atom
+    real(dp), intent(in) :: dQInAtom(:)
+
+    !> Net output charge of each atom
+    real(dp), intent(in) :: dQOutAtom(:)
+
+    !> Energy associated with each atom
+    real(dp), intent(inout) :: energyPerAtom(:)
+
+    energyPerAtom(:) = energyPerAtom + 0.5_dp * (2.0_dp * dQOutAtom - dQInAtom)&
+        & * dipoleCorrectionPot_(this%zCoords_, this%z0, this%dipoleZ_, this%cellVol_,&
+        & this%cellHeight_)
+
+  end subroutine TDipoleCorr_addEnergyPerAtomXlbomd
+
+
+  !> Derivative of the linearised functional E = 4 pi / V (D[q] D[n] - 1/2 D[n]^2) with respect to
+  !! the atomic coordinates at fixed input (n) and output (q) charges, D[x] = sum_A (z_A - z_c) x_A:
+  !! dE/dz_A = 4 pi / V (D[n] (q_A - n_A) + D[q] n_A). Reduces to addForceDc for q = n.
+  subroutine TDipoleCorr_addForceDcXlbomd(this, forces, dQInAtom, dQOutAtom)
+
+    !> Instance
+    class(TDipoleCorr), intent(in) :: this
+
+    !> Forces acting on each atom (derivatives of the energy with respect to the coordinates)
+    real(dp), intent(inout) :: forces(:,:)
+
+    !> Net input charge of each atom
+    real(dp), intent(in) :: dQInAtom(:)
+
+    !> Net output charge of each atom
+    real(dp), intent(in) :: dQOutAtom(:)
+
+    real(dp) :: dipoleOut
+
+    dipoleOut = sum((this%zCoords_ - (this%z0 + this%cellHeight_ / 2.0_dp)) * dQOutAtom)
+    forces(this%iNormalComp, :) = forces(this%iNormalComp, :) + 4.0_dp * pi / this%cellVol_&
+        & * (this%dipoleZ_ * (dQOutAtom - dQInAtom) + dipoleOut * dQInAtom)
+
+  end subroutine TDipoleCorr_addForceDcXlbomd
+
+
+  !> Adds the stress of the linearised functional E = 4 pi / V (D[q] D[n] - 1/2 D[n]^2) at fixed
+  !! input (n) and output (q) charges. Reduces to addStressDc for q = n.
+  subroutine TDipoleCorr_addStressDcXlbomd(this, st, dQOutAtom)
+
+    !> Instance
+    class(TDipoleCorr), intent(in) :: this
+
+    !> Stress tensor
+    real(dp), intent(inout) :: st(:,:)
+
+    !> Net output charge of each atom
+    real(dp), intent(in) :: dQOutAtom(:)
+
+    real(dp) :: dipoleOut
+
+    dipoleOut = sum((this%zCoords_ - (this%z0 + this%cellHeight_ / 2.0_dp)) * dQOutAtom)
+    call addEnergyStress_(st, this%iNormalComp, 4.0_dp * pi / this%cellVol_&
+        & * (dipoleOut * this%dipoleZ_ - 0.5_dp * this%dipoleZ_**2), this%cellVol_)
+
+  end subroutine TDipoleCorr_addStressDcXlbomd
 
 
   ! Internal routines
@@ -326,5 +405,37 @@ contains
     pot(:) = 4.0_dp * pi / cellVol_ * dipoleZ_ * (zCoords_ - (z0 + cellHeight_ / 2.0_dp))
 
   end function dipoleCorrectionPot_
+
+
+  !> Adds the stress which belongs to an energy of the correction, proportional to the product of
+  !! two dipole moments along the normal direction divided by the volume V (E = 2 pi D^2 / V, or
+  !! its linearised form). A strain e along the normal direction scales the dipole moments and V by
+  !! (1 + e), giving dE/de = E, a strain along a direction in the plane of the slab scales only V,
+  !! giving dE/de = -E (shear strains within the plane change neither). The stress is -1/V dE/de.
+  pure subroutine addEnergyStress_(st, iNormalComp, energy, cellVol)
+
+    !> Stress tensor
+    real(dp), intent(inout) :: st(:,:)
+
+    !> Cartesian component of the normal direction
+    integer, intent(in) :: iNormalComp
+
+    !> Energy of the correction
+    real(dp), intent(in) :: energy
+
+    !> Cell volume
+    real(dp), intent(in) :: cellVol
+
+    integer :: ii
+
+    do ii = 1, 3
+      if (ii == iNormalComp) then
+        st(ii, ii) = st(ii, ii) - energy / cellVol
+      else
+        st(ii, ii) = st(ii, ii) + energy / cellVol
+      end if
+    end do
+
+  end subroutine addEnergyStress_
 
 end module dftbp_dftb_dipolecorr

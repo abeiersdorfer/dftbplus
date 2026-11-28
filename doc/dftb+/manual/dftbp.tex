@@ -1872,13 +1872,20 @@ expressions, as described in appendix \ref{sec:index_selection}.):
   in the style of Freysoldt {\it et al.}~\cite{PhysRevB.102.045403},
   which compensates the net dipole of the slab in order to avoid
   artefacts stamming from artifical periodicity orthogonal to the slab
-  surface. Currently, this keyword can only be used with orthorombic
-  cell geometries, where one of the lattice vectors must be parallel
-  to the $z$-axis. The slab itself must be parallel to the $xy$-plane
-  and the system must be charge neutral. The correction has no terms in
-  the extended Lagrangian (XLBOMD) expressions: \is{Xlbomd} and
-  \is{XlbomdFast} (in the driver or in the \is{Hamiltonian}) and the
-  shadow potential forces of the API stop with it.
+  surface. Currently, this keyword can only be used with cell geometries,
+  where one of the lattice vectors must be parallel to the $z$-axis and
+  the other two must have no $z$-component, also after any change of the
+  lattice vectors during the run (geometry driver or API). The slab
+  itself must be parallel to the $xy$-plane and the system must be
+  charge neutral within the tolerance of the electron count ($10^{-7}$),
+  also after reference charges are changed through the API. The
+  correction needs an SCC calculation and does not cover external point
+  charges: \is{SCC = No} and external point charges (input or API) stop
+  the calculation. It contributes to the energy, the forces, the diagonal
+  of the stress tensor and the gradient of the electrostatic potential
+  (API). \is{Xlbomd} and \is{XlbomdFast} (in the driver or in the
+  \is{Hamiltonian}) and the shadow potential forces of the API stop with
+  it.
 
   The \is{DipoleCorrection} block accepts only one optional keyword
   (\is{DipoleLayerPos}), which specifies the ($z$) position of the

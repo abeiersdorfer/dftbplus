@@ -46,6 +46,9 @@ Changed
   stops for the dipole correction, whose terms are missing in its
   expressions
 
+- DipoleCorrection stops for SCC = No and for external point charges
+  (input or API), which it does not cover
+
 
 Fixed
 -----
@@ -72,6 +75,9 @@ Fixed
   getElStatPotential with gradients) read past the charge array for
   periodic systems, as the positions passed include the periodic images:
   undefined results, or an abort in builds with bounds checking.
+
+- DipoleCorrection: the gradient of the electrostatic potential (API
+  getElStatPotential) lacked the term of the correction
 
 
 26.1 (2026-11-20)
