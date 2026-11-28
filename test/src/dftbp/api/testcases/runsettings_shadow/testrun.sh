@@ -31,8 +31,5 @@ expect_error refuse_shadow_constraint.log\
     refuse_shadow dftb_in.constraint.hsd
 expect_error refuse_shadow_h5.log "setShadowForces: XLBOMD does not work with the H5 correction"\
     refuse_shadow dftb_in.h5.hsd
-expect_error refuse_shadow_dipole.log\
-    "setShadowForces: XLBOMD does not work with the dipole correction yet"\
-    refuse_shadow dftb_in.dipole.hsd
 
 exec $RUN_CMD $TESTER shadow

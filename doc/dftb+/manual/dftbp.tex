@@ -1882,10 +1882,8 @@ expressions, as described in appendix \ref{sec:index_selection}.):
   correction needs an SCC calculation and does not cover external point
   charges: \is{SCC = No} and external point charges (input or API) stop
   the calculation. It contributes to the energy, the forces, the diagonal
-  of the stress tensor and the gradient of the electrostatic potential
-  (API). \is{Xlbomd} and \is{XlbomdFast} (in the driver or in the
-  \is{Hamiltonian}) and the shadow potential forces of the API stop with
-  it.
+  of the stress tensor, the extended Lagrangian (XLBOMD) expressions and
+  the gradient of the electrostatic potential (API).
 
   The \is{DipoleCorrection} block accepts only one optional keyword
   (\is{DipoleLayerPos}), which specifies the ($z$) position of the

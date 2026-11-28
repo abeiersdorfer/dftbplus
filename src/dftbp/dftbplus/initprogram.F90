@@ -950,10 +950,6 @@ module dftbp_dftbplus_initprogram
     !! force expressions)
     logical :: isH5Corrected = .false.
 
-    !> Whether the SCC carries the dipole correction (not covered by the XLBOMD energy, force and
-    !! stress expressions)
-    logical :: isDipoleCorrected = .false.
-
     !> XLBOMD related parameters
     type(TXLBOMD), allocatable :: xlbomdIntegrator
 
@@ -1866,7 +1862,6 @@ contains
             & this%boundaryCond%iBoundaryCondition, coulombInput)
       end if
 
-      this%isDipoleCorrected = allocated(input%ctrl%dipoleCorrInput)
       if (allocated(input%ctrl%dipoleCorrInput)) then
         call ensureCorrREquirements(input%ctrl%dipoleCorrInput, errStatus, this%latVec, this%nrChrg)
         if (errStatus%hasError()) call error(errStatus%message)
@@ -6263,9 +6258,6 @@ contains
     end if
     if (this%isH5Corrected) then
       call error(prefix // "XLBOMD does not work with the H5 correction yet")
-    end if
-    if (this%isDipoleCorrected) then
-      call error(prefix // "XLBOMD does not work with the dipole correction yet")
     end if
     if (allocated(this%elecConstraint)) then
       call error(prefix // "Electronically constrained calculations do not yet support XLBOMD.")

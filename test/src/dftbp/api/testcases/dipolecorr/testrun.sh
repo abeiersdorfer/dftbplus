@@ -63,4 +63,7 @@ expect_error refuse_tilted_normal.log\
 expect_error refuse_z_in_plane.log\
     "only one lattice vector (the slab normal vector) has non-zero z-component" refuse_z_in_plane
 
+# Shadow potential (XLBOMD) expressions with the correction
+$RUN_CMD $TESTER shadow || exit 1
+
 exec $RUN_CMD $TESTER slab

@@ -11,6 +11,8 @@
 !!   slab                 energy, gradients, electrostatic potential and its gradient (checked
 !!                        against the finite differences of the potential), reference charges moved
 !!                        between atoms and a lattice change along the normal
+!!   shadow               the shadow potential (XLBOMD) expressions of energy, gradients and stress
+!!                        at the converged charges equal the standard ones
 !!   refuse_net_charge    reference charges with a net change (expected to stop with an error)
 !!   refuse_ext_charges   external point charges (expected to stop with an error)
 !!   refuse_blurred_ext_charges  external point charges with blur widths (expected to stop with an
@@ -57,6 +59,12 @@ program test_dipolecorr
   real(dp), parameter :: delta = 1.0e-4_dp
   real(dp), parameter :: tolPotGrad = 1.0e-7_dp
 
+  !> Tolerances of the shadow potential expressions against the standard ones at the converged
+  !! charges (SCCTolerance 1e-10): energy, gradients, stress (atomic units)
+  real(dp), parameter :: tolShadowEnergy = 1.0e-9_dp
+  real(dp), parameter :: tolShadowGradients = 1.0e-8_dp
+  real(dp), parameter :: tolShadowStress = 1.0e-10_dp
+
   call main_()
 
 contains
@@ -82,6 +90,8 @@ contains
     select case (trim(mode))
     case ("slab")
       call testSlab_()
+    case ("shadow")
+      call testShadow_()
     case ("refuse_net_charge", "refuse_ext_charges", "refuse_blurred_ext_charges",&
         & "refuse_tilted_normal", "refuse_z_in_plane")
       call testRefusal_(trim(mode))
@@ -137,6 +147,45 @@ contains
         & potentialGradients=potGrads, energyStretched=energyStretched, energyMoved=energyMoved)
 
   end subroutine testSlab_
+
+
+  !! Energy, gradients and stress of the shadow potential (XLBOMD) expressions evaluated at the
+  !! converged charges of the standard calculation: equal to the standard ones up to the SCC
+  !! tolerance (the linearised functional differs from the standard one in second order of the
+  !! difference of the output and input charges)
+  subroutine testShadow_()
+
+    type(TDftbPlus) :: dftbp
+    real(dp) :: energy, gradients(3, nAtom), stress(3, 3)
+    real(dp) :: energyShadow, gradientsShadow(3, nAtom), stressShadow(3, 3)
+    real(dp) :: diffs(3)
+
+    call initCalculator_(dftbp, "dftb_in.hsd")
+    call dftbp%getEnergy(energy)
+    call dftbp%getGradients(gradients)
+    call dftbp%getStressTensor(stress)
+    ! The same geometry evaluated again, starting from the converged charges
+    call dftbp%setShadowForces(.true.)
+    call dftbp%setGeometry(coordsAA * AA__Bohr, latVecsAA * AA__Bohr)
+    call dftbp%getEnergy(energyShadow)
+    call dftbp%getGradients(gradientsShadow)
+    call dftbp%getStressTensor(stressShadow)
+    call TDftbPlus_destruct(dftbp)
+
+    diffs(:) = [abs(energyShadow - energy), maxval(abs(gradientsShadow - gradients)),&
+        & maxval(abs(stressShadow - stress))]
+    print "(A,3ES10.2)", "Shadow minus standard (energy, gradients, stress):", diffs
+    if (diffs(1) > tolShadowEnergy) then
+      error stop "Shadow energy differs from the standard energy"
+    end if
+    if (diffs(2) > tolShadowGradients) then
+      error stop "Shadow gradients differ from the standard gradients"
+    end if
+    if (diffs(3) > tolShadowStress) then
+      error stop "Shadow stress differs from the standard stress"
+    end if
+
+  end subroutine testShadow_
 
 
   !! Changes which the correction does not cover; the evaluation after them must stop

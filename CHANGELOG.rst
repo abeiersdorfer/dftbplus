@@ -42,10 +42,6 @@ Changed
 - API: getStressTensor returns the stress of the geometry evaluated last;
   setSccIterations refuses more iterations than MaxSCCIterations
 
-- XLBOMD (Xlbomd/XlbomdFast, and the shadow potential forces of the API)
-  stops for the dipole correction, whose terms are missing in its
-  expressions
-
 - DipoleCorrection stops for SCC = No and for external point charges
   (input or API), which it does not cover
 
@@ -76,8 +72,9 @@ Fixed
   periodic systems, as the positions passed include the periodic images:
   undefined results, or an abort in builds with bounds checking.
 
-- DipoleCorrection: the gradient of the electrostatic potential (API
-  getElStatPotential) lacked the term of the correction
+- DipoleCorrection: the extended Lagrangian (XLBOMD, shadow potential)
+  energy, forces and stress and the gradient of the electrostatic
+  potential (API getElStatPotential) lacked the terms of the correction
 
 
 26.1 (2026-11-20)
