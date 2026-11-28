@@ -34,6 +34,8 @@ Changed
   retain the previous behaviour: a Hamiltonian on-site correction is also
   applied to the Casida response.
 
+- API version 0.7.0 (new calls)
+
 - API: setRefCharges() / dftbp_set_ref_charges() can be used with shell
   resolved SCC
 
