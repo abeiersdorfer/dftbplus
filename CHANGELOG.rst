@@ -11,6 +11,18 @@ Unreleased
 Added
 -----
 
+- API: SCC input charges and number of SCC iterations (for drivers
+  which propagate or extrapolate the charges themselves), shadow
+  potential (XLBOMD) energy, forces and stress, switching the stress
+  evaluation off and on, shell resolved reference charges and number of
+  shells of the atoms, MD step number and forgetting the MD steps
+
+- Extended Lagrangian propagation of the SCC charges for MD driven
+  through the API (Xlbomd/XlbomdFast block in the Hamiltonian, MD step
+  number through the API, restart file xlbomd_history.bin)
+
+- Stress tensor of the extended Lagrangian (XLBOMD) expressions
+
 
 Changed
 -------
@@ -22,9 +34,22 @@ Changed
   retain the previous behaviour: a Hamiltonian on-site correction is also
   applied to the Casida response.
 
+- API: setRefCharges() / dftbp_set_ref_charges() can be used with shell
+  resolved SCC
+
+- API: getStressTensor returns the stress of the geometry evaluated last;
+  setSccIterations refuses more iterations than MaxSCCIterations
+
+- XLBOMD (Xlbomd/XlbomdFast, and the shadow potential forces of the API)
+  stops for the dipole correction, whose terms are missing in its
+  expressions
+
 
 Fixed
 -----
+
+- Charge restart file written also by SCC cycles limited to a fixed
+  number of iterations through the API
 
 
 26.1 (2026-11-20)

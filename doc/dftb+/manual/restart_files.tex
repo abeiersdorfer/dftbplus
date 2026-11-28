@@ -120,6 +120,20 @@ containing the version number, along with the logical flag and sections
 relating to block charges.
 
 
+\subsection{xlbomd\_history.bin}
+\label{app:xlbomdhistory}
+
+The state of the extended Lagrangian propagation of the SCC charges for
+molecular dynamics driven through the API (\is{Xlbomd} or \is{XlbomdFast} block
+in the \is{Hamiltonian}) is stored in the native binary format of your
+computer. The file is written whenever the charge restart file is written and
+read with it. It holds the number of the last molecular dynamics step, the
+state of the integrator and the input and output charges of that step, and a
+check-sum of the charges in the charge restart file written with it. If the
+file is missing, or does not belong to the charge restart file, the propagation
+starts with converged SCC cycles.
+
+
 \subsection{tddump.bin / tddump.dat}
 \label{app:tddump}
 

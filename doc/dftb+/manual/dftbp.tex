@@ -1210,8 +1210,32 @@ different modes:
 \end{itemize}
 
 The extended Lagrangian dynamics can be activated by specifying either the
-\is{Xlbomd} or the\\ \is{XlbomdFast} option block. Both methods offer the
-following options:
+\is{Xlbomd} or the\\ \is{XlbomdFast} option block. For molecular dynamics
+driven by an external code through the API, the block is set in the
+\is{Hamiltonian} block (\is{DFTB} hamiltonian) and no \is{Driver} is given: the
+external code passes the number of the molecular dynamics step before each
+evaluation of a geometry, and {\dftbp} propagates the SCC input charges from
+step to step (with shell resolved SCC, the charges of the shells). The forces
+are evaluated with every geometry, also without \is{Analysis/PrintForces}, as
+the external code needs the ones of the propagated charges. Evaluating
+the same step number again repeats that step, unless an atom or a lattice
+vector has moved since its last evaluation (by more than $10^{-5}$ Bohr; atoms
+moved by lattice vectors count as unmoved; not checked for the step read from
+\verb|xlbomd_history.bin|, which holds no geometry): then, as with any other
+step number than the next one, the propagation starts over with converged SCC
+cycles. An evaluation without step number is a converged SCC cycle that leaves
+the propagation untouched. The stress of a step is available only if its
+evaluation included it (switched on with \verb|setStressEvaluation| before):
+asking for it afterwards stops with an error, as a second evaluation would not
+repeat the step. An external code whose geometry changed outside its
+dynamics since the last step (e.g.\ by a minimisation between two runs) calls
+\verb|clearMdStep| (C API: \verb|dftbp_clear_md_step|): the next step then
+starts the propagation over, whatever its number. Thermostats and barostats are
+the business of the external code. The state of
+the propagation is written to the file \verb|xlbomd_history.bin| together with
+the charge restart file and read with it (\is{ReadInitialCharges}), so that a
+continued run continues the propagation. Both methods offer the following
+options:
 
 \begin{ptable}
   \kw{IntegrationSteps} & i &  & 5 & \\
@@ -1223,7 +1247,10 @@ following options:
   population for the next time step. Currently, only integration schemes for 5,
   6 or 7 steps are implemented.
 \item[\is{PreSteps}] Number of molecular dynamics time steps before the XLBOMD
-  integration becomes activated.
+  integration becomes activated. A run continued from \verb|xlbomd_history.bin|
+  also counts the steps of the run that wrote the file: the integration becomes
+  activated with its first step after more than \is{PreSteps} steps, also if the
+  file was written with a larger value.
 
   \textbf{Note:} At the step where the XLBOMD integrator becomes active, it is initialised with
   results of several subsequent converged MD steps, so a further \is{IntegrationSteps} + 1 steps
@@ -1448,6 +1475,10 @@ To select the DFTB Hamiltonian you must set \is{Hamiltonian =
   \kw{Dispersion} & m & & \cb & \pref{sec:dftbp.Dispersion} \\
   \kw{HCorrection} & m & SCC = Yes & None \cb & \pref{sec:dftbp.hcorr}\\
   \kw{HalogenXCorr} & l & ThirdOrder(Full) = Yes, DftD3 & No & \pref{sec:dftbp.xcorr}\\
+  \kw{Xlbomd} & p & SCC = Yes, no Driver, XlbomdFast \textrm{not set} & - &
+  \pref{sec:dftbp.xlbomd} \\
+  \kw{XlbomdFast} & p & SCC = Yes, no Driver, Xlbomd \textrm{not set} & - &
+  \pref{sec:dftbp.xlbomd} \\
   \kw{ThirdOrder} & l & SCC = Yes & No & \\
   \kw{ThirdOrderFull} & l & SCC = Yes & No & \pref{sec:dftbp.DFTB3}\\
   \kw{Mdftb} & m & SCC = Yes & \is{None} & \pref{sec:dftbp.Mdftb} \\
@@ -1618,6 +1649,11 @@ To select the DFTB Hamiltonian you must set \is{Hamiltonian =
 
 \item[\is{Filling}] Method for occupying the one electron levels with
   electrons. See p.~\pref{sec:dftbp.Filling}.
+
+\item[\is{Xlbomd}, \is{XlbomdFast}] Extended Lagrangian propagation of the SCC
+  charges for molecular dynamics driven by an external code through the API
+  (see p.~\pref{sec:dftbp.xlbomd}). For molecular dynamics driven by \dftbp{}
+  itself, the blocks are set in the \is{VelocityVerlet} driver instead.
 
 \item[\is{SlaterKosterFiles}] Name of the Slater-Koster files for every atom
   type pair combination. See~\pref{sec:dftbp.SlaterKosterFiles}.
@@ -1839,7 +1875,10 @@ expressions, as described in appendix \ref{sec:index_selection}.):
   surface. Currently, this keyword can only be used with orthorombic
   cell geometries, where one of the lattice vectors must be parallel
   to the $z$-axis. The slab itself must be parallel to the $xy$-plane
-  and the system must be charge neutral.
+  and the system must be charge neutral. The correction has no terms in
+  the extended Lagrangian (XLBOMD) expressions: \is{Xlbomd} and
+  \is{XlbomdFast} (in the driver or in the \is{Hamiltonian}) and the
+  shadow potential forces of the API stop with it.
 
   The \is{DipoleCorrection} block accepts only one optional keyword
   (\is{DipoleLayerPos}), which specifies the ($z$) position of the
